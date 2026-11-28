@@ -31,6 +31,20 @@
         }
 
         [Fact]
+        public void CffProgramWithoutEncodingUsesItsBuiltInEncoding()
+        {
+            // The TeX fonts are CFF programs with their own encoding, and their font dictionaries have no /Encoding.
+            var file = IntegrationHelpers.GetDocumentPath("PDFBOX-624-2.pdf");
+
+            using (var document = PdfDocument.Open(file))
+            {
+                var page = document.GetPage(3);
+
+                Assert.Contains("S(a,R)={(k,h)∈K:|Tr(λ(k)·a·(λ(h)))|<R}", page.Text);
+            }
+        }
+
+        [Fact]
         public void Issue807()
         {
             var file = IntegrationHelpers.GetDocumentPath("Diacritics_export.pdf");
