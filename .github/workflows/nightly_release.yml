@@ -43,6 +43,9 @@ jobs:
     if: ${{ needs.check_publish_needed.outputs.should_run == 'true' }}
     runs-on: windows-2022
     name: build_and_publish_nightly
+    permissions:
+      contents: write # Job-level permissions replace the top-level ones; needed to push the tag
+      id-token: write # NuGet trusted publishing (OIDC)
     steps:
       - uses: actions/checkout@v4
 
@@ -68,8 +71,14 @@ jobs:
       - name: Build package
         run: dotnet pack -c Release -o package tools/UglyToad.PdfPig.Package/UglyToad.PdfPig.Package.csproj -p:IncludeSymbols=true -p:SymbolPackageFormat=snupkg
 
+      - name: NuGet login (OIDC)
+        id: login
+        uses: NuGet/login@v1
+        with:
+          user: ${{ secrets.NUGET_USER }} # nuget.org profile name, not email
+
       - name: Publish Nuget to GitHub registry
-        run: dotnet nuget push **/*.nupkg --api-key ${{secrets.NUGET_API_KEY}} --source https://api.nuget.org/v3/index.json
+        run: dotnet nuget push **/*.nupkg --api-key ${{ steps.login.outputs.NUGET_API_KEY }} --source https://api.nuget.org/v3/index.json
 
       - name: Tag latest nightly commit
         run: |
