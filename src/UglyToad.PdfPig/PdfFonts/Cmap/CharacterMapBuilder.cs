@@ -3,6 +3,7 @@
 namespace UglyToad.PdfPig.PdfFonts.Cmap
 {
     using Core;
+    using Fonts;
     using System;
     using System.Collections.Generic;
     using System.Linq;
@@ -66,6 +67,22 @@ namespace UglyToad.PdfPig.PdfFonts.Cmap
         public IReadOnlyList<CidRange> CidRanges => cidRanges;
 
         public Dictionary<int, string> BaseFontCharacterMap { get; } = new Dictionary<int, string>();
+
+        private const int MaxRangeCodes = 1 << 17;
+        private int baseFontRangeCodeCount;
+
+        /// <summary>
+        /// Adds a code expanded from a bfrange entry, throwing once this CMap's ranges expand to more than <see cref="MaxRangeCodes"/> codes.
+        /// </summary>
+        public void AddBaseFontRangeCharacter(ReadOnlySpan<byte> bytes, ReadOnlySpan<byte> value)
+        {
+            if (++baseFontRangeCodeCount > MaxRangeCodes)
+            {
+                throw new InvalidFontFormatException($"bfrange entries expanded to more than {MaxRangeCodes} codes.");
+            }
+
+            AddBaseFontCharacter(bytes, value);
+        }
 
         public void AddBaseFontCharacter(ReadOnlySpan<byte> bytes, ReadOnlySpan<byte> value)
         {

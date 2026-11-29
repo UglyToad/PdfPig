@@ -96,7 +96,7 @@
                         done = true;
                     }
 
-                    builder.AddBaseFontCharacter(startCode, destinationBytes!);
+                    builder.AddBaseFontRangeCharacter(startCode, destinationBytes!);
 
                     Increment(startCode, startCode.Length - 1);
 
