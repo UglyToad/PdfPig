@@ -1,6 +1,7 @@
 ﻿namespace UglyToad.PdfPig.Tests.Fonts.Parser.Parts
 {
     using PdfFonts.Cmap;
+    using PdfPig.Fonts;
     using PdfFonts.Parser.Parts;
     using PdfPig.Tokens;
 
@@ -55,6 +56,32 @@
             Assert.Equal("penguin", builder.BaseFontCharacterMap[3]);
 
             Assert.Equal("<", builder.BaseFontCharacterMap[25]);
+        }
+
+        [Fact]
+        public void CanParseFullTwoByteIdentityRange()
+        {
+            var input = StringBytesTestConverter.Scanner("<0000> <FFFF> <0000>");
+
+            var builder = new CharacterMapBuilder();
+
+            parser.Parse(new NumericToken(1), input.scanner, builder);
+
+            Assert.Equal(65536, builder.BaseFontCharacterMap.Count);
+            Assert.Equal("￿", builder.BaseFontCharacterMap[0xFFFF]);
+        }
+
+        [Theory]
+        [InlineData("<00000000> <FFFFFFFF> <0041>", 1)]
+        // Each range fits on its own, together they exceed the per CMap budget.
+        [InlineData("<00010000> <0001FFFF> <0041> <00020000> <0002FFFF> <0041> <00030000> <0003FFFF> <0041>", 3)]
+        public void ThrowsWhenRangesExpandTooFar(string ranges, int count)
+        {
+            var input = StringBytesTestConverter.Scanner(ranges);
+
+            var builder = new CharacterMapBuilder();
+
+            Assert.Throws<InvalidFontFormatException>(() => parser.Parse(new NumericToken(count), input.scanner, builder));
         }
     }
 }
