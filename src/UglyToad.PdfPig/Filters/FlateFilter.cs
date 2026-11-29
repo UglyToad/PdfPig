@@ -4,11 +4,9 @@
     using System;
     using System.IO;
     using System.IO.Compression;
-    using System.Runtime.InteropServices;
     using Tokens;
     using Core;
     using Fonts;
-    using IO;
     using Util;
 
     /// <summary>
@@ -367,7 +365,8 @@
         /// </summary>
         internal static byte[] Encode(ReadOnlyMemory<byte> input)
         {
-            return Encode(stream => Write(stream, input));
+            // Off .NET the span is copied once, still in a single write.
+            return Encode(stream => stream.Write(input.Span));
         }
 
         private static byte[] Encode(Action<Stream> writeInput)
@@ -401,24 +400,6 @@
 
                 return result.ToArray();
             }
-        }
-
-        private static void Write(Stream stream, ReadOnlyMemory<byte> input)
-        {
-            if (MemoryMarshal.TryGetArray(input, out var segment))
-            {
-                stream.Write(segment.Array!, segment.Offset, segment.Count);
-                return;
-            }
-
-#if NET
-            stream.Write(input.Span);
-#else
-            using (var memoryStream = new ReadOnlyMemoryStream(input))
-            {
-                memoryStream.CopyTo(stream);
-            }
-#endif
         }
     }
 }

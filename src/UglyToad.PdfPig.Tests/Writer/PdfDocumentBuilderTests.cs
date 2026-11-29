@@ -1214,7 +1214,6 @@
         [Fact]
         public void EmbeddedFileFromMemoryWithoutAnArrayHasItsBytes()
         {
-            // More than is read at a time.
             var bytes = Enumerable.Range(0, 200_000).Select(x => (byte)(x % 251)).ToArray();
 
             using (var memory = new MemoryWithoutArray(bytes))

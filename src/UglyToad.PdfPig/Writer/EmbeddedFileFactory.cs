@@ -6,7 +6,6 @@ namespace UglyToad.PdfPig.Writer
     using System.Security.Cryptography;
     using System.Text;
     using System.Text.RegularExpressions;
-    using IO;
     using Tokens;
     using Util;
 
@@ -80,9 +79,8 @@ namespace UglyToad.PdfPig.Writer
             return MD5.HashData(bytes.Span);
 #else
             using (var md5 = MD5.Create())
-            using (var stream = new ReadOnlyMemoryStream(bytes))
             {
-                return md5.ComputeHash(stream);
+                return md5.ComputeHash(bytes.ToArray());
             }
 #endif
         }
