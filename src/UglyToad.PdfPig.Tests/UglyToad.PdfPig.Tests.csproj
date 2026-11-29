@@ -215,7 +215,7 @@
     </ItemGroup>
     <ItemGroup Condition="'$(TargetFramework)' == 'net9.0'">
         <PackageReference Include="Microsoft.AspNetCore.WebUtilities">
-            <Version>9.0.8</Version>
+            <Version>9.0.23</Version>
         </PackageReference>
     </ItemGroup>
 </Project>
