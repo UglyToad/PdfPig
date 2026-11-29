@@ -89,6 +89,28 @@ public class XrefStreamParserTests
     }
 
     /// <summary>
+    /// GHSA-97fm-cfmq-6j97: an object number was allocated for every entry /Size or /Index declared
+    /// before the rows in the stream were counted, so a few hundred bytes could use gigabytes.
+    /// </summary>
+    [Theory]
+    [InlineData("50000000", "")]
+    [InlineData("2", "/Index [0 50000000]")]
+    [InlineData("2", "/Index [0 50000000 5 50000000]")]
+    public void HugeDeclaredEntryCountAllocatesOnlyForRowsPresent(string size, string extraEntries)
+    {
+#if NET
+        var allocatedBefore = GC.GetAllocatedBytesForCurrentThread();
+#endif
+        var result = Read("1 2 1", Data, extraEntries, size);
+#if NET
+        Assert.InRange(GC.GetAllocatedBytesForCurrentThread() - allocatedBefore, 0L, 1024L * 1024);
+#endif
+
+        Assert.NotNull(result);
+        Assert.Equal(0x0110, Assert.Single(result.ObjectOffsets).Value.Value1);
+    }
+
+    /// <summary>
     /// The PNG predictor rows of a cross reference stream are its entries, so a /Columns that cannot
     /// be used is taken from /W rather than failing the decode and losing every entry.
     /// </summary>
@@ -162,10 +184,10 @@ public class XrefStreamParserTests
         return OtherEncodings.BytesAsLatin1String(encoded.ToArray());
     }
 
-    private static XrefStream? Read(string w, string data, string extraEntries = "")
+    private static XrefStream? Read(string w, string data, string extraEntries = "", string size = "2")
     {
         var content =
-            $"1 0 obj\n<< /Type /XRef /Size 2 /W [{w}] /Length {data.Length} {extraEntries} >>\nstream\n{data}\nendstream\nendobj\n";
+            $"1 0 obj\n<< /Type /XRef /Size {size} /W [{w}] /Length {data.Length} {extraEntries} >>\nstream\n{data}\nendstream\nendobj\n";
 
         var input = StringBytesTestConverter.Scanner(content);
 

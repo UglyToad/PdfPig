@@ -93,7 +93,7 @@ internal static class XrefStreamParser
 
             var lineCount = decoded.Length / fieldSizes.LineLength;
 
-            var objectNumbers = GetObjectNumbers(dictToken);
+            var objectNumbers = GetObjectNumbers(dictToken, lineCount);
 
             var lineNumber = 0;
 
@@ -373,7 +373,11 @@ internal static class XrefStreamParser
         return (startMarker, endMarker);
     }
 
-    private static ReadOnlySpan<long> GetObjectNumbers(DictionaryToken dictionary)
+    /// <summary>
+    /// Each object number needs a row of the stream, so at most <paramref name="lineCount"/> are returned
+    /// whatever /Size or /Index declares: a crafted count must not allocate beyond the rows present.
+    /// </summary>
+    private static ReadOnlySpan<long> GetObjectNumbers(DictionaryToken dictionary, int lineCount)
     {
         //  The number one greater than the highest object number used in this section or in any section for which this is an update.
         if (!dictionary.TryGet(NameToken.Size, out var sizeToken) || !(sizeToken is NumericToken sizeNumeric))
@@ -385,14 +389,14 @@ internal static class XrefStreamParser
 
         if (dictionary.TryGet(NameToken.Index, out var indexToken) && indexToken is ArrayToken indexArrayToken)
         {
-            // An array containing a pair of integers for each subsection in this section. 
+            // An array containing a pair of integers for each subsection in this section.
             // Pair[0] is the first object number in the subsection; Pair[1] is the number of entries in the subsection.
-            for (var i = 0; i < indexArrayToken.Length; i += 2)
+            for (var i = 0; i < indexArrayToken.Length && objNums.Count < lineCount; i += 2)
             {
                 var firstObjectNumber = indexArrayToken.GetNumeric(i).Int;
                 var size = indexArrayToken.GetNumeric(i + 1).Int;
 
-                for (var j = 0; j < size; j++)
+                for (var j = 0; j < size && objNums.Count < lineCount; j++)
                 {
                     objNums.Add(firstObjectNumber + j);
                 }
@@ -400,7 +404,7 @@ internal static class XrefStreamParser
         }
         else
         {
-            for (var i = 0; i < sizeNumeric.Int; i++)
+            for (var i = 0; i < sizeNumeric.Int && i < lineCount; i++)
             {
                 objNums.Add(i);
             }
