@@ -5,6 +5,7 @@ namespace UglyToad.PdfPig.Tests.Fonts.TrueType.Parser
     using PdfPig.Fonts.TrueType;
     using PdfPig.Fonts.TrueType.Parser;
     using PdfPig.Fonts.TrueType.Tables;
+    using System.Buffers.Binary;
     using System.Globalization;
     using System.Text;
     using System.Text.RegularExpressions;
@@ -228,6 +229,32 @@ namespace UglyToad.PdfPig.Tests.Fonts.TrueType.Parser
             Assert.NotNull(font);
             Assert.NotNull(font.TableRegister.NameTable);
             Assert.NotEmpty(font.TableRegister.NameTable.NameRecords);
+        }
+
+        [Fact]
+        public void NameTableWithOverlappingRecordsDecodesAtMostTheFontLength()
+        {
+            // 200 Macintosh records that all decode the same 65,535 bytes: 13 MB of strings from a 64 KB table.
+            const int count = 200;
+            const int length = 65535;
+            var table = new byte[6 + (12 * count) + length];
+            BinaryPrimitives.WriteUInt16BigEndian(table.AsSpan(2), count);
+            BinaryPrimitives.WriteUInt16BigEndian(table.AsSpan(4), 6 + (12 * count));
+            for (int i = 0; i < count; i++)
+            {
+                var record = table.AsSpan(6 + (12 * i));
+                BinaryPrimitives.WriteUInt16BigEndian(record, 1);
+                BinaryPrimitives.WriteUInt16BigEndian(record.Slice(6), 1);
+                BinaryPrimitives.WriteUInt16BigEndian(record.Slice(8), length);
+            }
+
+            var bytes = TestFontPrograms.ReplaceTable(TestFontPrograms.Roboto, "name", table);
+
+            var nameTable = TrueTypeFontParser.GetNameTable(new TrueTypeDataBytes(bytes));
+
+            Assert.NotNull(nameTable);
+            Assert.NotNull(nameTable.FontFamilyName);
+            Assert.InRange(nameTable.NameRecords.Sum(r => r?.Value.Length ?? 0), length, bytes.Length);
         }
 
         [Fact]

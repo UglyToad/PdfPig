@@ -23,8 +23,11 @@
 
             var strings = new TrueTypeNameRecord[count];
             var offset = header.Offset + stringOffset;
-            for (var i = 0; i < count; i++)
+            // Records may share or overlap their strings, so cap the total decoded by the font size or a few bytes can be decoded again and again.
+            var bytesLeft = data.Length;
+            for (var i = 0; i < count && names[i].Length <= bytesLeft; i++)
             {
+                bytesLeft -= names[i].Length;
                 strings[i] = GetTrueTypeNameRecord(names[i], data, offset);
             }
 
