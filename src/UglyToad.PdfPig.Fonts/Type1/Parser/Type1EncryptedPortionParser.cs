@@ -495,7 +495,13 @@
 
         private static void ReadTillDef(Type1Tokenizer tokenizer, bool skip = false)
         {
-            if (string.Equals(tokenizer.CurrentToken.Text, "def", StringComparison.OrdinalIgnoreCase))
+            // The tokenizer can't peek, so the caller may already have read the token that ends the
+            // definition (e.g. "/Subrs 4 array ND" with no entries, or a nested ReadTillDef).
+            var current = tokenizer.CurrentToken;
+            if (current?.Type == Type1Token.TokenType.Name
+                && (string.Equals(current.Text, "def", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(current.Text, "ND", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(current.Text, "|-", StringComparison.OrdinalIgnoreCase)))
             {
                 return;
             }
@@ -669,15 +675,7 @@
                 if (current.Type != Type1Token.TokenType.Name || !string.Equals(current.Text, "dup"))
                 {
                     // Fewer entries than declared (e.g. macOS Quartz subsets write "/Subrs 4 array ND"
-                    // with no entries at all). If the array definition has already ended, don't read
-                    // past it looking for "def". A plain "def" is handled by ReadTillDef below.
-                    if (current.Type == Type1Token.TokenType.Name
-                        && (string.Equals(current.Text, "ND", StringComparison.OrdinalIgnoreCase)
-                            || string.Equals(current.Text, "|-", StringComparison.OrdinalIgnoreCase)))
-                    {
-                        return subroutines;
-                    }
-
+                    // with no entries at all). ReadTillDef below stops at the end of the definition.
                     break;
                 }
 

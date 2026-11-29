@@ -87,13 +87,16 @@
         }
 
         [Theory]
-        [InlineData("ND")]
-        [InlineData("|-")]
-        public void CanReadSubrsArrayWithoutEntries(string endOfDefinition)
+        [InlineData("ND", "")]
+        [InlineData("|-", "")]
+        [InlineData("ND", "/OtherSubrs 1 array dup 0 {} put ND ")]
+        public void CanReadSubrsArrayWithoutEntries(string endOfDefinition, string otherSubrs)
         {
             // macOS Quartz (e.g. Preview's "Export as PDF") writes subset Type 1 fonts whose
             // Subrs array is declared with a length but has no entries: "/Subrs 4 array ND".
             // "|-" is the other common name for the procedure that ends the definition.
+            // The OtherSubrs case checks that a counted OtherSubrs array ending in "ND" doesn't
+            // make the parser read past the end of its definition.
             const string clearText = "%!FontType1-1.0: TestFont 1.0\n"
                                      + "12 dict begin\n"
                                      + "/FontName /TestFont def\n"
@@ -125,7 +128,7 @@
             Append("dup/Private 8 dict dup begin/RD{string currentfile exch readstring pop}executeonly def"
                    + "/ND{noaccess def}executeonly def/NP{noaccess put}executeonly def/BlueValues[]def"
                    + "/MinFeature{16 16}def/password 5839 def\n"
-                   + $"/Subrs 4 array\n {endOfDefinition}\n"
+                   + otherSubrs + $"/Subrs 4 array\n {endOfDefinition}\n"
                    + "2 index/CharStrings 2 dict dup begin\n");
             AppendCharString(".notdef", notdef);
             AppendCharString("A", square);
