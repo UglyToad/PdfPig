@@ -1,5 +1,6 @@
 ﻿namespace UglyToad.PdfPig.Tests.Fonts.CompactFontFormat
 {
+    using System.Diagnostics;
     using PdfPig.Fonts.CompactFontFormat;
     using PdfPig.Fonts.CompactFontFormat.Charsets;
     using PdfPig.Fonts.CompactFontFormat.CharStrings;
@@ -29,6 +30,90 @@
                 NameCharset.Instance);
 
             var sequence = Assert.Single(result.CharStrings).Value;
+        }
+
+        [Fact]
+        public void SubroutineValuesAndCommandsAreFlattenedIntoTheCharString()
+        {
+            // Subr 0 = "10 20 rmoveto return 99" (bytes after return are not executed);
+            // charstring = "-107 callsubr return endchar" (bias 107 -> subr 0; a return outside a subroutine is ignored).
+            var subroutines = new CompactFontFormatSubroutinesSelector(CompactFontFormatIndex.None,
+                new CompactFontFormatIndex([[149, 159, 21, 11, 238]]));
+
+            var result = Type2CharStringParser.Parse([new ReadOnlyMemory<byte>([32, 10, 11, 14])], subroutines, NameCharset.Instance);
+
+            var sequence = Assert.Single(result.CharStrings).Value;
+            Assert.Equal(new[] { 10f, 20f }, sequence.Values);
+            Assert.Equal(new[] { (byte)21, (byte)14 }, sequence.CommandIdentifiers.Select(x => x.CommandId));
+        }
+
+        [Fact]
+        public void SelfCallingSubroutineIsRejected()
+        {
+            // Subr 0 = "-107 callsubr" calls itself forever.
+            var subroutines = new CompactFontFormatSubroutinesSelector(CompactFontFormatIndex.None,
+                new CompactFontFormatIndex([[32, 10]]));
+
+            Assert.Throws<InvalidOperationException>(() =>
+                Type2CharStringParser.Parse([new ReadOnlyMemory<byte>([32, 10, 14])], subroutines, NameCharset.Instance));
+        }
+
+        [Fact]
+        public void FanOutSubroutinesAreCappedAcrossTheWholeFont()
+        {
+            // Subr 0 = 1,000 zeros; subr 1 calls subr 0 33,000 times, so each glyph expands to 33M values.
+            // Two glyphs fit under the 64M font budget; the third goes over.
+            var subroutines = new CompactFontFormatSubroutinesSelector(CompactFontFormatIndex.None,
+                new CompactFontFormatIndex([
+                    Enumerable.Repeat((byte)139, 1_000).ToArray(),
+                    Enumerable.Range(0, 33_000).SelectMany(_ => new byte[] { 32, 10 }).ToArray()
+                ]));
+            var glyph = new ReadOnlyMemory<byte>([33, 10, 14]);
+
+            var ex = Assert.Throws<InvalidOperationException>(() =>
+                Type2CharStringParser.Parse([glyph, glyph, glyph], subroutines, NameCharset.Instance));
+            Assert.Contains("values and commands", ex.Message);
+        }
+
+        [Fact]
+        public void HintmaskAfterLongGlyphSkipsItsMaskBytesQuickly()
+        {
+            // "0 0 0 0 hstemhm" (2 stems), 50,000 x "0 rlineto", then "hintmask 0xC0 endchar": 2 stems need 1 mask byte.
+            // Counting the stems used to scan every value against every command, about 10 s at this size.
+            const int lines = 50_000;
+            var glyph = new byte[] { 139, 139, 139, 139, 18 }
+                .Concat(Enumerable.Range(0, lines).SelectMany(_ => new byte[] { 139, 5 }))
+                .Concat(new byte[] { 19, 0xC0, 14 })
+                .ToArray();
+
+            var stopwatch = Stopwatch.StartNew();
+            var result = Type2CharStringParser.Parse([new ReadOnlyMemory<byte>(glyph)], EmptySubroutinesSelector, NameCharset.Instance);
+            stopwatch.Stop();
+
+            // The mask byte is neither read as a number nor skips past endchar.
+            var sequence = Assert.Single(result.CharStrings).Value;
+            Assert.Equal(4 + lines, sequence.Values.Count);
+            Assert.Equal(1 + lines + 2, sequence.CommandIdentifiers.Count);
+            Assert.True(stopwatch.Elapsed < TimeSpan.FromSeconds(2), $"Parsing took {stopwatch.Elapsed}.");
+        }
+
+        [Fact]
+        public void HintmaskNeverSkipsBackwards()
+        {
+            // The callsubrs pop operands pushed before rmoveto, so the numbers end 46 behind its index. That made the mask
+            // byte count -2: the parser stepped back onto the callsubr bytes until the operands ran out.
+            var subroutines = new CompactFontFormatSubroutinesSelector(CompactFontFormatIndex.None,
+                new CompactFontFormatIndex([[11]]));
+            var glyph = Enumerable.Repeat((byte)32, 47) // 47 x -107
+                .Concat(new byte[] { 21 }) // rmoveto
+                .Concat(Enumerable.Repeat((byte)10, 46)) // 46 x callsubr (subr 0 just returns)
+                .Concat(new byte[] { 19, 14 }) // hintmask endchar
+                .ToArray();
+
+            var result = Type2CharStringParser.Parse([new ReadOnlyMemory<byte>(glyph)], subroutines, NameCharset.Instance);
+
+            var sequence = Assert.Single(result.CharStrings).Value;
+            Assert.Equal(new[] { (byte)21, (byte)19, (byte)14 }, sequence.CommandIdentifiers.Select(x => x.CommandId));
         }
 
         public static byte[] StringToByteArray(string hex)

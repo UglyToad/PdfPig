@@ -192,8 +192,6 @@ namespace UglyToad.PdfPig.Fonts.CompactFontFormat.CharStrings
                     ctx.Stack.Clear();
                 })
             },
-            { 10,  new LazyType2Command("callsubr", 1, ctx => {})},
-            { 11,  new LazyType2Command("return", 0, ctx => {})},
             { 14,  new LazyType2Command("endchar", 0, ctx =>
                 {
                     ctx.Stack.Clear();
@@ -373,8 +371,6 @@ namespace UglyToad.PdfPig.Fonts.CompactFontFormat.CharStrings
 
                     ctx.Stack.Clear();
                 })
-            },
-            { 29,  new LazyType2Command("callgsubr", 1, ctx => {})
             },
             { 30,
                 new LazyType2Command("vhcurveto", 4, ctx =>
@@ -726,12 +722,14 @@ namespace UglyToad.PdfPig.Fonts.CompactFontFormat.CharStrings
             }
 
             var charStrings = new Dictionary<string, Type2CharStrings.CommandSequence>();
+            var remainingEntries = MaxFontEntries;
             for (var i = 0; i < charStringBytes.Count; i++)
             {
                 var charString = charStringBytes[i];
                 var name = charset.GetNameByGlyphId(i);
                 var (globalSubroutines, localSubroutines) = subroutinesSelector.GetSubroutines(i);
-                var sequence = ParseSingle([.. charString.Span], localSubroutines, globalSubroutines);
+                var sequence = ParseSingle(charString.Span, localSubroutines, globalSubroutines, remainingEntries);
+                remainingEntries -= sequence.Values.Count + sequence.CommandIdentifiers.Count;
                 charStrings[name] = sequence;
             }
 
@@ -739,29 +737,81 @@ namespace UglyToad.PdfPig.Fonts.CompactFontFormat.CharStrings
         }
 
         private static Type2CharStrings.CommandSequence ParseSingle(
-            List<byte> bytes,
+            ReadOnlySpan<byte> bytes,
             CompactFontFormatIndex localSubroutines,
-            CompactFontFormatIndex globalSubroutines)
+            CompactFontFormatIndex globalSubroutines,
+            int maxEntries)
         {
             var values = new List<float>();
             var commandIdentifiers = new List<Type2CharStrings.CommandSequence.CommandIdentifier>();
 
-            for (var i = 0; i < bytes.Count; i++)
+            ParseInto(bytes, 0, values, commandIdentifiers, localSubroutines, globalSubroutines, maxEntries);
+
+            values.TrimExcess();
+
+            return new Type2CharStrings.CommandSequence(values, commandIdentifiers);
+        }
+
+        // The spec allows 10 levels but some real fonts nest deeper; the cap stops a self-calling subroutine running forever.
+        private const int MaxSubroutineDepth = 16;
+
+        // Every glyph is flattened up front, so one budget for the whole font stops a subroutine that calls another thousands
+        // of times (at each level) from exhausting memory. Real fonts average ~230 entries a glyph (512 at most in the test
+        // corpus), so even a full 65,535-glyph font stays well under 64M.
+        private const int MaxFontEntries = 64 * 1024 * 1024;
+
+        private static void ParseInto(ReadOnlySpan<byte> bytes, int depth,
+            List<float> values,
+            List<Type2CharStrings.CommandSequence.CommandIdentifier> commandIdentifiers,
+            CompactFontFormatIndex localSubroutines,
+            CompactFontFormatIndex globalSubroutines,
+            int maxEntries)
+        {
+            const byte callSubrCommand = 10;
+            const byte returnCommand = 11;
+            const byte callGSubrCommand = 29;
+
+            for (var i = 0; i < bytes.Length; i++)
             {
                 var b = bytes[i];
+
+                // Walk the subroutine in place, flattening its values and commands into this sequence.
+                if (b == callSubrCommand || b == callGSubrCommand)
+                {
+                    if (depth >= MaxSubroutineDepth)
+                    {
+                        throw new InvalidOperationException($"Type 2 subroutines nested deeper than {MaxSubroutineDepth} levels.");
+                    }
+
+                    if (values.Count + commandIdentifiers.Count > maxEntries)
+                    {
+                        throw new InvalidOperationException($"Type 2 charstrings expand to more than {MaxFontEntries} values and commands.");
+                    }
+
+                    var subroutines = b == callSubrCommand ? localSubroutines : globalSubroutines;
+                    var index = (int)values[values.Count - 1] + Type2BuildCharContext.CountToBias(subroutines.Count);
+
+                    // Remove the subroutine index
+                    values.RemoveAt(values.Count - 1);
+
+                    ParseInto(subroutines[index].Span, depth + 1, values, commandIdentifiers, localSubroutines, globalSubroutines, maxEntries);
+                    continue;
+                }
+
+                // A return ends the subroutine; outside one it is ignored.
+                if (b == returnCommand)
+                {
+                    if (depth > 0)
+                    {
+                        return;
+                    }
+
+                    continue;
+                }
+
                 if (b <= 31 && b != 28)
                 {
-                    var command = GetCommand(b, bytes,
-                        values,
-                        commandIdentifiers,
-                        localSubroutines,
-                        globalSubroutines,
-                        ref i);
-
-                    if (command != null)
-                    {
-                        commandIdentifiers.Add(command.Value);
-                    }
+                    commandIdentifiers.Add(GetCommand(b, bytes, values, commandIdentifiers, ref i));
                 }
                 else
                 {
@@ -769,17 +819,13 @@ namespace UglyToad.PdfPig.Fonts.CompactFontFormat.CharStrings
                     values.Add(number);
                 }
             }
-
-            values.TrimExcess();
-
-            return new Type2CharStrings.CommandSequence(values, commandIdentifiers);
         }
 
         /// <summary>
         /// The Type 2 interpretation of a number with an initial byte value of 255 differs from how it is interpreted in the Type 1 format
         /// and 28 has a special meaning.
         /// </summary>
-        private static float InterpretNumber(byte b, IReadOnlyList<byte> bytes, ref int i)
+        private static float InterpretNumber(byte b, ReadOnlySpan<byte> bytes, ref int i)
         {
             if (b == 28)
             {
@@ -817,14 +863,10 @@ namespace UglyToad.PdfPig.Fonts.CompactFontFormat.CharStrings
             return lead + (fractionalPart / 65535.0f);
         }
 
-        private static Type2CharStrings.CommandSequence.CommandIdentifier? GetCommand(byte b, List<byte> bytes,
+        private static Type2CharStrings.CommandSequence.CommandIdentifier GetCommand(byte b, ReadOnlySpan<byte> bytes,
             List<float> precedingValues,
-            List<Type2CharStrings.CommandSequence.CommandIdentifier> precedingCommands,
-            CompactFontFormatIndex localSubroutines,
-            CompactFontFormatIndex globalSubroutines, ref int i)
+            List<Type2CharStrings.CommandSequence.CommandIdentifier> precedingCommands, ref int i)
         {
-            const byte returnCommand = 11;
-
             if (b == 12)
             {
                 var b2 = bytes[++i];
@@ -836,40 +878,17 @@ namespace UglyToad.PdfPig.Fonts.CompactFontFormat.CharStrings
                 return new Type2CharStrings.CommandSequence.CommandIdentifier(precedingValues.Count, false, 255);
             }
 
-            // Invoke a subroutine, substitute the subroutine bytes into this sequence.
-            if (b == 10 || b == 29)
-            {
-                var isLocal = b == 10;
-                int precedingNumber = (int)precedingValues[precedingValues.Count - 1];
-
-                var bias = Type2BuildCharContext.CountToBias(isLocal ? localSubroutines.Count : globalSubroutines.Count);
-                var index = precedingNumber + bias;
-                var subroutineBytes = isLocal ? localSubroutines[index] : globalSubroutines[index];
-                bytes.RemoveRange(i - 1, 2);
-                bytes.InsertRange(i - 1, [.. subroutineBytes.Span]);
-
-                // Remove the subroutine index
-                precedingValues.RemoveAt(precedingValues.Count - 1);
-                i -= 2;
-                return null;
-            }
-
             if (b == 19 || b == 20)
             {
                 // hintmask and cntrmask
                 var minimumFullBytes = CalculatePrecedingHintBytes(precedingValues, precedingCommands);
-                // Skip the following hintmask or cntrmask data bytes
-                i += minimumFullBytes;
+                // Skip the following hintmask or cntrmask data bytes, never backwards: a callsubr popping an operand pushed
+                // before the last command makes the count negative.
+                i += Math.Max(0, minimumFullBytes);
             }
 
             if (SingleByteCommandStore.ContainsKey(b))
             {
-                // Ignore return
-                if (b == returnCommand)
-                {
-                    return null;
-                }
-
                 return new Type2CharStrings.CommandSequence.CommandIdentifier(precedingValues.Count, false, b);
             }
 
@@ -879,85 +898,36 @@ namespace UglyToad.PdfPig.Fonts.CompactFontFormat.CharStrings
         private static int CalculatePrecedingHintBytes(List<float> precedingValues,
     List<Type2CharStrings.CommandSequence.CommandIdentifier> precedingCommands)
         {
-            int SafeStemCount(int counts)
-            {
-                // Where there an odd number of stem arguments take only as many as the even number requires.
-                if (counts % 2 == 0)
-                {
-                    return counts / 2;
-                }
-
-                return (counts - 1) / 2;
-            }
-
             /*
              * The hintmask operator is followed by one or more data bytes that specify the stem hints which are to be active for the
              * subsequent path construction. The number of data bytes must be exactly the number needed to represent the number of
              * stems in the original stem list (those stems specified by the hstem, vstem, hstemhm, or vstemhm commands), using one bit
              * in the data bytes for each stem in the original stem list.
              */
+            // One pass: the numbers before a command are the gap between its index and the previous command's.
+            // The stem list ends at the first hintmask, either an earlier one or the one being parsed now.
             var stemCount = 0;
-            var precedingNumbers = 0;
-            var hasEncounteredInitialHintMask = false;
-
-            for (var i = -1; i < precedingValues.Count; i++)
+            var lastIndex = 0;
+            var stemListEnd = precedingValues.Count;
+            foreach (var command in precedingCommands)
             {
-                if (i >= 0)
+                if (!command.IsMultiByteCommand && (command.CommandId == HintmaskByte || command.CommandId == CntrmaskByte))
                 {
-                    precedingNumbers++;
-                }
-
-                for (var j = 0; j < precedingCommands.Count; j++)
-                {
-                    var identifier = precedingCommands[j];
-                    if (identifier.CommandIndex != i + 1)
-                    {
-                        continue;
-                    }
-
-                    if (!identifier.IsMultiByteCommand
-                        && (identifier.CommandId == HintmaskByte || identifier.CommandId == CntrmaskByte)
-                        && !hasEncounteredInitialHintMask)
-                    {
-                        hasEncounteredInitialHintMask = true;
-                        stemCount += SafeStemCount(precedingNumbers);
-                    }
-                    else if (!identifier.IsMultiByteCommand && !HintingCommandBytes.Contains(identifier.CommandId))
-                    {
-                        precedingNumbers = 0;
-                    }
-                    else if (identifier.IsMultiByteCommand && identifier.CommandId > 35)
-                    {
-                        precedingNumbers = 0;
-                    }
-                    else
-                    {
-                        stemCount += SafeStemCount(precedingNumbers);
-                        precedingNumbers = 0;
-                    }
-
-                    if (hasEncounteredInitialHintMask)
-                    {
-                        break;
-                    }
-                }
-
-                if (hasEncounteredInitialHintMask)
-                {
+                    stemListEnd = command.CommandIndex;
                     break;
                 }
+
+                if (command.IsMultiByteCommand ? command.CommandId <= 35 : HintingCommandBytes.Contains(command.CommandId))
+                {
+                    // Two numbers per stem; an odd extra one is the width.
+                    stemCount += (command.CommandIndex - lastIndex) / 2;
+                }
+
+                lastIndex = command.CommandIndex;
             }
 
-            var fullStemCount = stemCount;
             // The vstem command can be left out, e.g. for 12 20 hstemhm 4 6 hintmask, 4 and 6 act as the vertical hints
-            if (precedingNumbers > 0 && !hasEncounteredInitialHintMask)
-            {
-                fullStemCount += SafeStemCount(precedingNumbers);
-            }
-
-            var minimumFullBytes = (int)Math.Ceiling(fullStemCount / 8d);
-
-            return minimumFullBytes;
+            return (stemCount + (stemListEnd - lastIndex) / 2 + 7) / 8;
         }
     }
 }

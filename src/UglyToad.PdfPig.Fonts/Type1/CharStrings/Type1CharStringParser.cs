@@ -50,15 +50,12 @@
             }
 
             var charStringResults = new Dictionary<string, Type1CharStrings.CommandSequence>(charStrings.Count);
-            var charStringIndexToName = new Dictionary<int, string>();
 
-            for (var i = 0; i < charStrings.Count; i++)
+            foreach (var charString in charStrings)
             {
-                var charString = charStrings[i];
                 var commandSequence = ParseSingle(charString.Bytes);
 
                 charStringResults[charString.Name] = new Type1CharStrings.CommandSequence(commandSequence);
-                charStringIndexToName[i] = charString.Name;
             }
 
             var subroutineResults = new Dictionary<int, Type1CharStrings.CommandSequence>(subroutines.Count);
@@ -70,7 +67,7 @@
                 subroutineResults[subroutine.Index] = new Type1CharStrings.CommandSequence(commandSequence);
             }
 
-            return new Type1CharStrings(charStringResults, charStringIndexToName, subroutineResults);
+            return new Type1CharStrings(charStringResults, subroutineResults);
         }
 
         private static IReadOnlyList<Union<double, LazyType1Command>> ParseSingle(ReadOnlySpan<byte> charStringBytes)
