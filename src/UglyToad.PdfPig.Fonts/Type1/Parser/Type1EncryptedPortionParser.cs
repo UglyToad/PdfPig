@@ -6,7 +6,7 @@
     using Core;
     using Tokens;
 
-    internal class Type1EncryptedPortionParser
+    internal sealed class Type1EncryptedPortionParser
     {
         private const ushort EexecEncryptionKey = 55665;
         private const int EexecRandomBytes = 4;
@@ -27,7 +27,6 @@
             {
                 var defaultPrivateDictionary = new Type1PrivateDictionary(new Type1PrivateDictionary.Builder());
                 var defaultCharstrings = new Type1CharStrings(new Dictionary<string, Type1CharStrings.CommandSequence>(),
-                    new Dictionary<int, string>(),
                     new Dictionary<int, Type1CharStrings.CommandSequence>());
                 return (defaultPrivateDictionary, defaultCharstrings);
             }
@@ -44,7 +43,7 @@
             while (!tokenizer.CurrentToken.IsPrivateDictionary)
             {
                 tokenizer.GetNext();
-                if (tokenizer.CurrentToken == null)
+                if (tokenizer.CurrentToken is null)
                 {
                     throw new InvalidOperationException("Did not find the private dictionary start token.");
                 }
@@ -76,7 +75,7 @@
                 var token = tokenizer.GetNext();
 
                 // premature end
-                if (token == null || token.Type != Type1Token.TokenType.Literal)
+                if (token is null || token.Type != Type1Token.TokenType.Literal)
                 {
                     break;
                 }
@@ -281,31 +280,31 @@
             var currentToken = tokenizer.CurrentToken;
 
             IReadOnlyList<Type1CharstringDecryptedBytes> charStrings;
-            if (currentToken != null)
+            if (currentToken is not null)
             {
-                while (currentToken != null && currentToken.Type != Type1Token.TokenType.Literal
+                while (currentToken is not null && currentToken.Type != Type1Token.TokenType.Literal
                        && !string.Equals(currentToken.Text, "CharStrings", StringComparison.OrdinalIgnoreCase))
                 {
                     currentToken = tokenizer.GetNext();
                 }
 
-                if (currentToken != null)
+                if (currentToken is not null)
                 {
                     charStrings = ReadCharStrings(tokenizer, lenIv, isLenientParsing);
                 }
                 else
                 {
-                    charStrings = new Type1CharstringDecryptedBytes[0];
+                    charStrings = [];
                 }
             }
             else
             {
-                charStrings = new Type1CharstringDecryptedBytes[0];
+                charStrings = [];
             }
 
             var privateDictionary = builder.Build();
 
-            var instructions = Type1CharStringParser.Parse(charStrings, builder.Subroutines ?? new Type1CharstringDecryptedBytes[0]);
+            var instructions = Type1CharStringParser.Parse(charStrings, builder.Subroutines ?? []);
 
             return (privateDictionary, instructions);
         }
@@ -418,12 +417,12 @@
         private static void ReadExpected(Type1Tokenizer tokenizer, Type1Token.TokenType type, string text = null)
         {
             var token = tokenizer.GetNext();
-            if (token == null)
+            if (token is null)
             {
                 throw new InvalidOperationException($"Type 1 Encrypted portion ended when a token with text '{text}' was expected.");
             }
 
-            if (token.Type != type || (text != null && !string.Equals(token.Text, text, StringComparison.OrdinalIgnoreCase)))
+            if (token.Type != type || (text is not null && !string.Equals(token.Text, text, StringComparison.OrdinalIgnoreCase)))
             {
                 throw new InvalidOperationException($"Found invalid token {token} when type {type} with text {text} was expected.");
             }
@@ -433,7 +432,7 @@
             Type1Token.TokenType type, string text)
         {
             var token = tokenizer.GetNext();
-            if (token == null)
+            if (token is null)
             {
                 throw new InvalidOperationException($"Type 1 Encrypted portion ended when a token with text '{optionalText}' or '{text}' was expected.");
             }
@@ -454,43 +453,35 @@
 
         private static IReadOnlyList<Type1Token> ReadProcedure(Type1Tokenizer tokenizer, bool hasReadStartProc)
         {
-            var tokens = new List<Type1Token>();
-            var depth = hasReadStartProc ? 1 : -1;
-            ReadProcedure(tokenizer, tokens, ref depth);
-            return tokens;
-        }
-
-        private static void ReadProcedure(Type1Tokenizer tokenizer, List<Type1Token> tokens, ref int depth)
-        {
-            if (depth == -1)
+            if (!hasReadStartProc)
             {
                 ReadExpected(tokenizer, Type1Token.TokenType.StartProc);
-                depth = 1;
             }
 
-            if (depth == 0)
-            {
-                return;
-            }
+            var tokens = new List<Type1Token>();
 
-            Type1Token token;
-            while ((token = tokenizer.GetNext()) != null)
+            // Nested procedures are flattened; count depth rather than recurse so hostile nesting cannot overflow the stack.
+            var depth = 1;
+            while (tokenizer.GetNext() is { } token)
             {
                 if (token.Type == Type1Token.TokenType.StartProc)
                 {
-                    depth += 1;
-                    ReadProcedure(tokenizer, tokens, ref depth);
+                    depth++;
                 }
                 else if (token.Type == Type1Token.TokenType.EndProc)
                 {
-                    depth--;
-                    break;
+                    if (--depth == 0)
+                    {
+                        break;
+                    }
                 }
                 else
                 {
                     tokens.Add(token);
                 }
             }
+
+            return tokens;
         }
 
         private static void ReadTillDef(Type1Tokenizer tokenizer, bool skip = false)
@@ -506,8 +497,7 @@
                 return;
             }
 
-            Type1Token token;
-            while ((token = tokenizer.GetNext()) != null)
+            while (tokenizer.GetNext() is { } token)
             {
                 if (token.Type == Type1Token.TokenType.Name)
                 {
@@ -530,7 +520,7 @@
 
                         // TODO: read values from the wrapper, see line 396 of Type1Parser.java
                         // Skips the entire contents
-                        while ((token = tokenizer.GetNext()) != null)
+                        while ((token = tokenizer.GetNext()) is not null)
                         {
                             if (token.Type == Type1Token.TokenType.Name && (token.Text == "ND" || token.Text == "def"))
                             {
@@ -548,8 +538,7 @@
 
         private static void ReadTillPut(Type1Tokenizer tokenizer)
         {
-            Type1Token token;
-            while ((token = tokenizer.GetNext()) != null)
+            while (tokenizer.GetNext() is { } token)
             {
                 if (string.Equals(token.Text, "put", StringComparison.OrdinalIgnoreCase))
                 {
@@ -575,19 +564,24 @@
 
             var results = new List<T>();
 
-            Type1Token token;
-            while ((token = tokenizer.GetNext()) != null)
+            // Nested arrays are flattened; count depth rather than recurse so hostile nesting cannot overflow the stack.
+            var depth = 1;
+            while (tokenizer.GetNext() is { } token)
             {
                 if (token.Type == Type1Token.TokenType.EndArray)
                 {
-                    break;
+                    if (--depth == 0)
+                    {
+                        break;
+                    }
+
+                    continue;
                 }
 
                 if (token.Type == Type1Token.TokenType.StartArray)
                 {
-                    var array = ReadArrayValues<T>(tokenizer, converter, true, false);
-
-                    results.AddRange(array);
+                    depth++;
+                    continue;
                 }
 
                 try
@@ -614,7 +608,7 @@
         {
             var token = tokenizer.GetNext();
 
-            if (token == null || (token.Type != Type1Token.TokenType.Integer && token.Type != Type1Token.TokenType.Real))
+            if (token is null || (token.Type != Type1Token.TokenType.Integer && token.Type != Type1Token.TokenType.Real))
             {
                 throw new InvalidOperationException($"Expected to read a numeric token, instead got: {token}.");
             }
@@ -626,7 +620,7 @@
         {
             var token = tokenizer.GetNext();
 
-            if (token == null || (!string.Equals(token.Text, "true", StringComparison.OrdinalIgnoreCase)
+            if (token is null || (!string.Equals(token.Text, "true", StringComparison.OrdinalIgnoreCase)
                 && !string.Equals(token.Text, "false", StringComparison.OrdinalIgnoreCase)))
             {
                 throw new InvalidOperationException($"Expected to read a boolean token, instead got: {token}.");
@@ -685,7 +679,7 @@
 
                 var charstring = tokenizer.GetNext();
 
-                if (!(charstring is Type1DataToken charstringToken))
+                if (charstring is not Type1DataToken charstringToken)
                 {
                     throw new InvalidOperationException($"Found an unexpected token instead of subroutine charstring: {charstring}.");
                 }
@@ -736,7 +730,7 @@
 
                 var charstringLength = ReadNumeric(tokenizer);
                 var charstring = tokenizer.GetNext();
-                if (!(charstring is Type1DataToken charstringToken))
+                if (charstring is not Type1DataToken charstringToken)
                 {
                     throw new InvalidOperationException($"Got wrong type of token, expected charstring, instead got: {charstring}.");
                 }

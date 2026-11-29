@@ -8,7 +8,6 @@
 
     internal class Type1CharStrings
     {
-        private readonly IReadOnlyDictionary<int, string> charStringIndexToName;
         private readonly object locker = new object();
         private readonly Dictionary<string, IReadOnlyList<PdfSubpath>> glyphs = new Dictionary<string, IReadOnlyList<PdfSubpath>>();
 
@@ -16,10 +15,8 @@
 
         public IReadOnlyDictionary<int, CommandSequence> Subroutines { get; }
 
-        public Type1CharStrings(IReadOnlyDictionary<string, CommandSequence> charStrings, IReadOnlyDictionary<int, string> charStringIndexToName,
-            IReadOnlyDictionary<int, CommandSequence> subroutines)
+        public Type1CharStrings(IReadOnlyDictionary<string, CommandSequence> charStrings, IReadOnlyDictionary<int, CommandSequence> subroutines)
         {
-            this.charStringIndexToName = charStringIndexToName ?? throw new ArgumentNullException(nameof(charStringIndexToName));
             CharStrings = charStrings ?? throw new ArgumentNullException(nameof(charStrings));
             Subroutines = subroutines ?? throw new ArgumentNullException(nameof(subroutines));
         }
@@ -54,31 +51,15 @@
             return true;
         }
 
-        private IReadOnlyList<PdfSubpath> Run(CommandSequence sequence)
+        private IReadOnlyList<PdfSubpath> Run(CommandSequence sequence, int seacDepth = 0)
         {
-            var context = new Type1BuildCharContext(Subroutines, i =>
+            // seac builds from plain glyphs; the cap stops a glyph whose seac names itself (or a cycle) recursing forever.
+            if (seacDepth > 1)
             {
-                if (!charStringIndexToName.TryGetValue(i, out var name))
-                {
-                    throw new InvalidOperationException($"Tried to retrieve Type 1 charstring by index {i} which did not exist.");
-                }
+                throw new InvalidOperationException("Type 1 seac component glyph itself used seac.");
+            }
 
-                if (glyphs.TryGetValue(name, out var result))
-                {
-                    return result;
-                }
-
-                if (!CharStrings.TryGetValue(name, out var charstring))
-                {
-                    throw new InvalidOperationException($"Tried to retrieve Type 1 charstring by index {i} which mapped to name {name} but was not found in the charstrings.");
-                }
-
-                var path = Run(charstring);
-
-                glyphs[name] = path;
-
-                return path;
-            }, s =>
+            var context = new Type1BuildCharContext(Subroutines, s =>
             {
                 if (glyphs.TryGetValue(s, out var result))
                 {
@@ -90,7 +71,7 @@
                     throw new InvalidOperationException($"Tried to retrieve Type 1 charstring by name {s} but it was not found in the charstrings.");
                 }
 
-                var path = Run(charstring);
+                var path = Run(charstring, seacDepth + 1);
 
                 glyphs[s] = path;
 
