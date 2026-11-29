@@ -149,6 +149,37 @@
             Assert.Equal(100, box.Value.Top, 3);
         }
 
+        [Fact]
+        public void DeeplyNestedPrivateDictionaryProceduresAndArraysDoNotOverflowStack()
+        {
+            // GHSA-v768-mh5f-fhh5: each nesting level used to recurse, so this depth killed the process.
+            const int depth = 100_000;
+            var plain = "dup /Private 3 dict dup begin\n"
+                        + $"/RD {new string('{', depth)} {new string('}', depth)} def\n"
+                        + $"/MinFeature {new string('{', depth)} 8 9 {new string('}', depth)} def\n"
+                        + $"/BlueValues {new string('[', depth)} 1 2 {new string(']', depth)} def\n"
+                        + "end\n";
+
+            var (privateDictionary, _) = new Type1EncryptedPortionParser().Parse(Encrypt([0, 0, 0, 0, .. Encoding.ASCII.GetBytes(plain)], 55665), false);
+
+            Assert.Equal(new[] { 1, 2 }, privateDictionary.BlueValues);
+        }
+
+        [Fact]
+        public void DeeplyNestedCleartextDictionariesDoNotOverflowStack()
+        {
+            const int depth = 100_000;
+            var font = "%!PS-AdobeFont-1.0: Test 1.0\n2 dict begin\n"
+                       + "/FontInfo " + string.Concat(Enumerable.Repeat("1 dict dup begin /a ", depth)) + "0 def"
+                       + string.Concat(Enumerable.Repeat(" end def", depth)) + "\n"
+                       + "/FontBBox {0 -200 1000 800} readonly def\nend\n";
+
+            var result = Type1FontParser.Parse(new MemoryInputBytes(Encoding.ASCII.GetBytes(font)), 0, 0, new StackDepthGuard(256));
+
+            // The key after the nested dictionaries is still read, so skipping them kept the parser in sync.
+            Assert.Equal(800, result.BoundingBox.Top);
+        }
+
         private static byte[] Encrypt(byte[] plain, int key)
         {
             var result = new byte[plain.Length];
