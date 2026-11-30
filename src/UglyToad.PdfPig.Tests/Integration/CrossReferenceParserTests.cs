@@ -71,6 +71,7 @@
             using var document = PdfDocument.Open(bytes);
 
             Assert.Equal(516248, document.Structure.XrefOffset);
+            Assert.Empty(document.Structure.Revisions);
         }
     }
 }

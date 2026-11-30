@@ -1,0 +1,142 @@
+namespace UglyToad.PdfPig.Tests.Integration;
+
+using PdfPig.CrossReference;
+using PdfPig.Tokens;
+using PdfPig.Writer;
+
+public class DocumentRevisionTests
+{
+    [Fact]
+    public void HybridUpdateIncludesItsSupplementalXrefStream()
+    {
+        using var document = PdfDocument.Open(IntegrationHelpers.GetDocumentPath("bold-italic.pdf"));
+        Assert.Collection(document.Structure.Revisions,
+            original =>
+            {
+                Assert.Equal(99880, Assert.Single(original.CrossReferenceParts).Offset);
+                Assert.Equal(100735, original.EofEndOffset);
+                Assert.Equal(100737, original.EndOffset);
+            },
+            update =>
+            {
+                Assert.Collection(update.CrossReferenceParts,
+                    table =>
+                    {
+                        Assert.Equal(CrossReferenceType.Table, table.Type);
+                        Assert.Equal(100737, table.Offset);
+                        Assert.Equal(99551, table.TiedToXrefAtOffset);
+                    },
+                    stream =>
+                    {
+                        Assert.Equal(CrossReferenceType.Stream, stream.Type);
+                        Assert.Equal(99551, stream.Offset);
+                    });
+                Assert.Equal(100917, update.EofEndOffset);
+                Assert.Equal(update.EofEndOffset, update.EndOffset);
+            });
+    }
+
+    [Theory]
+    [InlineData("annotation-comments.pdf", 13342, 2)]
+    [InlineData("Single Page Non Latin - from acrobat distiller.pdf", 29911, 3)]
+    public void LinearizedDocumentWithAnIncrementalUpdateHasTwoRevisions(string name, long mainXref, int originalParts)
+    {
+        var original = File.ReadAllBytes(IntegrationHelpers.GetDocumentPath(name));
+        using var document = PdfDocument.Open(original);
+        var builder = new PdfIncrementalUpdateBuilder(document);
+        var added = builder.AddObject(new StringToken("Added in the second revision"));
+        var updated = builder.Build();
+
+        using var stream = new MemoryStream(updated);
+        using var reopened = PdfDocument.Open(stream);
+        Assert.Collection(reopened.Structure.Revisions,
+            first =>
+            {
+                Assert.Equal(originalParts, first.CrossReferenceParts.Count);
+                Assert.Equal(116, first.CrossReferenceParts[0].Offset);
+                Assert.Equal(mainXref, first.CrossReferenceParts.Last().Offset);
+                Assert.Equal(original.Length - 2, first.EofEndOffset);
+                Assert.Equal(original.Length, first.EndOffset);
+            },
+            second =>
+            {
+                var part = Assert.Single(second.CrossReferenceParts);
+                Assert.True(part.ObjectOffsets.ContainsKey(added.Data));
+                Assert.Equal(116, part.Previous);
+                Assert.Equal(updated.Length, second.EofEndOffset);
+                Assert.Equal(updated.Length, second.EndOffset);
+            });
+    }
+
+    [Fact]
+    public void MissingHistoricalEofOnlyLeavesThatRevisionUnconfirmed()
+    {
+        var bytes = File.ReadAllBytes(IntegrationHelpers.GetDocumentPath("bold-italic.pdf"));
+        var firstEof = bytes.AsSpan().IndexOf("%%EOF"u8);
+        "%%END"u8.CopyTo(bytes.AsSpan(firstEof));
+
+        using var document = PdfDocument.Open(bytes);
+        Assert.Collection(document.Structure.Revisions,
+            first =>
+            {
+                Assert.Null(first.EofEndOffset);
+                Assert.Null(first.EndOffset);
+            },
+            last => Assert.Equal(bytes.Length, last.EndOffset));
+    }
+
+    [Fact]
+    public void LocallyCorrectedXrefOffsetLeavesTheBoundaryUnconfirmed()
+    {
+        var bytes = File.ReadAllBytes(IntegrationHelpers.GetDocumentPath("data.pdf"));
+        var declaredOffset = bytes.AsSpan().LastIndexOf("27833"u8);
+        "27835"u8.CopyTo(bytes.AsSpan(declaredOffset));
+
+        using var document = PdfDocument.Open(bytes);
+        var revision = Assert.Single(document.Structure.Revisions);
+        Assert.Equal(27833, Assert.Single(revision.CrossReferenceParts).Offset);
+        Assert.Null(revision.EofEndOffset);
+        Assert.Null(revision.EndOffset);
+    }
+
+    [Fact]
+    public void RecoveredXrefStreamLengthLeavesTheBoundaryUnconfirmed()
+    {
+        var bytes = File.ReadAllBytes(IntegrationHelpers.GetDocumentPath("bookmarks-with-accented-characters.pdf"));
+        var lengthEntry = bytes.AsSpan().LastIndexOf("/Length 123"u8);
+        "/Length 120"u8.CopyTo(bytes.AsSpan(lengthEntry));
+
+        using var document = PdfDocument.Open(bytes);
+        var revision = Assert.Single(document.Structure.Revisions);
+        Assert.Equal(CrossReferenceType.Stream, Assert.Single(revision.CrossReferenceParts).Type);
+        Assert.Null(revision.EofEndOffset);
+        Assert.Null(revision.EndOffset);
+    }
+
+    [Fact]
+    public void ProducerCommentCanPrecedeStartxref()
+    {
+        var bytes = File.ReadAllBytes(IntegrationHelpers.GetDocumentPath("issue_1330.pdf"));
+        using var document = PdfDocument.Open(bytes);
+        var revision = Assert.Single(document.Structure.Revisions);
+        Assert.Equal(bytes.Length - 1, revision.EofEndOffset);
+        Assert.Equal(bytes.Length, revision.EndOffset);
+    }
+
+    [Theory]
+    [InlineData("", 0)]
+    [InlineData("\n", 1)]
+    [InlineData("\r", 1)]
+    [InlineData("\r\n\r\n", 2)]
+    public void EndOffsetIncludesOnlyOneOptionalLineEnding(string suffix, int eolLength)
+    {
+        var original = File.ReadAllBytes(IntegrationHelpers.GetDocumentPath("data.pdf"));
+        var eofEnd = original.Length - 1; // data.pdf ends in %%EOF followed by LF.
+        var bytes = original.Take(eofEnd).Concat(System.Text.Encoding.ASCII.GetBytes(suffix)).ToArray();
+
+        using var document = PdfDocument.Open(bytes);
+        var revision = Assert.Single(document.Structure.Revisions);
+        Assert.Equal(eofEnd, revision.EofEndOffset);
+        Assert.Equal(eofEnd + eolLength, revision.EndOffset);
+    }
+}
