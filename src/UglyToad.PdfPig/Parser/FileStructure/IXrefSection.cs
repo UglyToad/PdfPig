@@ -21,6 +21,9 @@ internal interface IXrefSection
     /// </summary>
     public DictionaryToken? Dictionary { get; }
 
+    /// <summary>Position immediately after the parsed trailer or stream dictionary.</summary>
+    public long DictionaryEnd { get; }
+
     public long? GetPrevious();
 
     /// <summary>

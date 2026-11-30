@@ -61,6 +61,7 @@ internal static class XrefStreamParser
 
         try
         {
+            var dictionaryEnd = scanner.CurrentPosition;
             var streamData = ReadStreamTolerant(bytes);
 
             if (!streamData.to.HasValue)
@@ -132,6 +133,7 @@ internal static class XrefStreamParser
                 xrefOffset,
                 numbers.ToDictionary(x => new IndirectReference(x.obj, x.gen), x => x.location),
                 dictToken,
+                dictionaryEnd,
                 offsetCorrectionType,
                 offsetCorrection);
         }

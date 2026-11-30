@@ -327,6 +327,7 @@
                 "UglyToad.PdfPig.Parser.Parts.DirectObjectFinder",
                 "UglyToad.PdfPig.PdfDocument",
                 "UglyToad.PdfPig.PdfExtensions",
+                "UglyToad.PdfPig.PdfRevision",
                 "UglyToad.PdfPig.Structure",
                 "UglyToad.PdfPig.Tokenization.Scanner.IPdfTokenScanner",
                 "UglyToad.PdfPig.Util.Adler32Checksum",

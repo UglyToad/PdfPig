@@ -1,6 +1,7 @@
 ﻿namespace UglyToad.PdfPig.Parser.FileStructure;
 
 using Core;
+using CrossReference;
 using Logging;
 using System.Linq;
 using Tokenization.Scanner;
@@ -26,12 +27,14 @@ internal static partial class FirstPassParser
         var startXrefLocation = GetFirstCrossReferenceOffset(input, scanner, log);
 
         // 2. Read all XRef streams and tables using the offsets provided by the file.
+        var primarySectionIndices = new List<int>();
         var streamsAndTables = GetXrefPartsDirectly(
             fileHeaderOffset,
             input,
             scanner,
             filterProvider,
             startXrefLocation,
+            primarySectionIndices,
             log);
 
         if (streamsAndTables.Count == 0)
@@ -115,8 +118,12 @@ internal static partial class FirstPassParser
             }
         }
 
+        var parts = streamsAndTables.Select(CrossReferenceTablePart.FromXrefSection).ToArray();
+        var revisions = didBruteForce ? [] : RevisionParser.Read(input, streamsAndTables, parts,
+            primarySectionIndices, startXrefLocation.StartXRefOperatorToken);
         var result = new FirstPassResults(
-            streamsAndTables.ToList(),
+            parts,
+            revisions,
             bruteForceOffsets,
             flattenedOffsets,
             lastTrailer ?? bruteForceTrailer);
@@ -130,6 +137,7 @@ internal static partial class FirstPassParser
         ISeekableTokenScanner scanner,
         IFilterProvider filterProvider,
         StartXRefLocation startLocation,
+        List<int> primarySectionIndices,
         ILog log)
     {
         if (!startLocation.StartXRefDeclaredOffset.HasValue
@@ -162,6 +170,7 @@ internal static partial class FirstPassParser
                 return [];
             }
 
+            primarySectionIndices.Add(results.Count);
             if (streamOrTable is XrefTable table)
             {
                 results.Add(table);
@@ -233,7 +242,9 @@ internal class FirstPassResults
     /// <summary>
     /// All xref tables found by the parse operation.
     /// </summary>
-    public IReadOnlyList<IXrefSection> Parts { get; }
+    public IReadOnlyList<CrossReferenceTablePart> Parts { get; }
+
+    public IReadOnlyList<PdfRevision> Revisions { get; }
 
     /// <summary>
     /// All offsets found if a brute-force search was applied.
@@ -251,12 +262,14 @@ internal class FirstPassResults
     public DictionaryToken? Trailer { get; }
 
     public FirstPassResults(
-        IReadOnlyList<IXrefSection> parts,
+        IReadOnlyList<CrossReferenceTablePart> parts,
+        IReadOnlyList<PdfRevision> revisions,
         IReadOnlyDictionary<IndirectReference, XrefLocation>? bruteForceOffsets,
         IReadOnlyDictionary<IndirectReference, XrefLocation> xrefOffsets,
         DictionaryToken? trailer)
     {
         Parts = parts;
+        Revisions = revisions;
         BruteForceOffsets = bruteForceOffsets;
         XrefOffsets = xrefOffsets;
         Trailer = trailer;

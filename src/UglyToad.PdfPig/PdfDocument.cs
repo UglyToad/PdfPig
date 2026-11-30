@@ -90,6 +90,7 @@
             BookmarksProvider bookmarksProvider,
             ParsingOptions parsingOptions,
             CrossReferenceTable crossReferenceTable,
+            IReadOnlyList<PdfRevision> revisions,
             TrailerDictionary trailer)
         {
             this.inputBytes = inputBytes;
@@ -104,7 +105,7 @@
             Information = information ?? throw new ArgumentNullException(nameof(information));
             pages = catalog.Pages;
             namedDestinations = catalog.NamedDestinations;
-            Structure = new Structure(catalog, pdfScanner, filterProvider, trailer, crossReferenceTable);
+            Structure = new Structure(catalog, pdfScanner, filterProvider, trailer, crossReferenceTable, revisions);
             Advanced = new AdvancedPdfDocumentAccess(pdfScanner, filterProvider, catalog);
             documentForm = new Lazy<AcroForm>(() => acroFormFactory.GetAcroForm(catalog)!);
         }

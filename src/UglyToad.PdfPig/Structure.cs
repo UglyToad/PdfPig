@@ -23,6 +23,13 @@
         /// The xref table of the document. Contains objects from all parsed xref tables.
         /// </summary>
         public CrossReferenceTable CrossReferenceTable { get; }
+
+        /// <summary>
+        /// The original save and its incremental updates, oldest first. An empty list means the
+        /// revision history could not be established from the cross-reference chain.
+        /// Individual revisions can have an unconfirmed end offset.
+        /// </summary>
+        public IReadOnlyList<PdfRevision> Revisions { get; }
         
         /// <summary>
         /// The trailer dictionary of the document. Contains most bottom trailer
@@ -51,13 +58,15 @@
             IPdfTokenScanner scanner,
             ILookupFilterProvider filterProvider,
             TrailerDictionary trailer,
-            CrossReferenceTable xrefTable)
+            CrossReferenceTable xrefTable,
+            IReadOnlyList<PdfRevision> revisions)
         {
             Trailer = trailer ?? throw new ArgumentNullException(nameof(trailer));
             Catalog = catalog ?? throw new ArgumentNullException(nameof(catalog));
             TokenScanner = scanner ?? throw new ArgumentNullException(nameof(scanner));
             FilterProvider = filterProvider ?? throw new ArgumentNullException(nameof(filterProvider));
             CrossReferenceTable = xrefTable ?? throw new ArgumentNullException(nameof(xrefTable));
+            Revisions = revisions;
 
             if (CrossReferenceTable.Parts.Count > 0)
             {

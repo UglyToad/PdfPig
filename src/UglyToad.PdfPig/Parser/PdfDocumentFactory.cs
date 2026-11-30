@@ -259,6 +259,7 @@
                 bookmarksProvider,
                 parsingOptions,
                 crossReferenceTable,
+                initialParse.Revisions,
                 trailer);
         }
 
