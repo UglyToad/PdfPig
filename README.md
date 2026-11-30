@@ -350,6 +350,24 @@ The fields can be accessed using the `AcroForm`'s `Fields` property. Since the f
 
 Please note the forms are readonly and values cannot be changed or added using PdfPig.
 
+To read the original field dictionaries, enumerate the form tree from the catalog entry. The traversal includes the root and visits children in breadth-first order.
+
+```cs
+var structure = document.Structure;
+if (structure.Catalog.CatalogDictionary.TryGet(NameToken.AcroForm, out var root))
+{
+    foreach (var node in structure.EnumerateTree(root, PdfTreeRules.AcroForm))
+    {
+        if (!node.HasChildren && node.TryGetValue(NameToken.V, out var value))
+        {
+            Console.WriteLine($"{value.Token} was defined on field {value.Source.Reference}");
+        }
+    }
+}
+```
+
+`node.Dictionary` holds the field's own entries. `value.Reference` identifies the final indirect value object and is null for an inline value. Call `node.EnumerateSubtree()` to continue from a field with its inherited entries. For another dictionary tree, supply custom rules, for example `new PdfTreeRules(_ => NameToken.Kids, [NameToken.MediaBox])`.
+
 ### Hyperlinks
 
 A page has a method to extract hyperlinks (annotations of link type):

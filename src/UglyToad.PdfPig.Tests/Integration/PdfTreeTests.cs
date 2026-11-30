@@ -104,6 +104,70 @@ namespace UglyToad.PdfPig.Tests.Integration
             Assert.Equal(4, value.Source.Reference?.ObjectNumber);
         }
 
+        [Fact]
+        public void AcroFormKeepsTerminalFieldsAndTheOriginsOfSharedValues()
+        {
+            using var document = OpenTree(
+                "<< /Fields 5 0 R >>",
+                "[6 0 R 11 0 R]",
+                "<< /FT 12 0 R /T (group) /V << /Type /Sig >> /Kids [7 0 R 8 0 R 9 0 R 10 0 R] >>",
+                "<< /T (A) >>",
+                "<< /Subtype /Widget /T (B) >>",
+                "<< /Subtype /Widget /V 13 0 R >>",
+                "<< /Subtype /Widget /FT /Tx >>",
+                "<< /FT /Sig /V << /Type /Sig >> /Kids [14 0 R 15 0 R] >>",
+                "/Sig",
+                "<< /Type /Sig >>",
+                "<< /Subtype /Widget /Parent 11 0 R >>",
+                "<< /Subtype 16 0 R >>",
+                "/Widget");
+            var nodes = document.Structure.EnumerateTree(Root, PdfTreeRules.AcroForm).ToArray();
+            Assert.Equal(new long?[] { 4, 6, 11, 7, 8, 9, 10 }, nodes.Select(n => n.Reference?.ObjectNumber));
+            var signatures = nodes.Where(n => !n.HasChildren &&
+                n.TryGetValue(NameToken.Ft, out var type) && NameToken.Sig.Equals(type.Token)).ToArray();
+            Assert.Equal(new long?[] { 11, 7, 8, 9 }, signatures.Select(n => n.Reference?.ObjectNumber));
+
+            var values = signatures.Select(n =>
+            {
+                Assert.True(n.TryGetValue(NameToken.V, out var value));
+                return value;
+            }).ToArray();
+            Assert.Equal(new long?[] { 11, 6, 6, 13 },
+                values.Select(v => (v.Reference ?? v.Source.Reference)?.ObjectNumber));
+            Assert.False(signatures[3].TryGetValue(NameToken.T, out _));
+        }
+
+        [Fact]
+        public void AcroFormInheritsTextAttributesAndKeepsNamesAndActionsLocal()
+        {
+            using var document = OpenTree("<< /Fields [5 0 R] /DA (default) >>",
+                "<< /FT /Tx /Ff 1 /DV (text) /MaxLen 12 /Q 2 /T (parent) /AA << >> /Kids [6 0 R] >>",
+                "<< /Ff 2 >>");
+            var leaf = document.Structure.EnumerateTree(Root, PdfTreeRules.AcroForm).Last();
+            foreach (var key in new[] { NameToken.Ft, NameToken.Dv, NameToken.MaxLen, NameToken.Q })
+            {
+                Assert.True(leaf.TryGetValue(key, out var value));
+                Assert.Equal(5, value.Source.Reference?.ObjectNumber);
+            }
+
+            Assert.True(leaf.TryGetValue(NameToken.Da, out var appearance));
+            Assert.Equal(4, appearance.Source.Reference?.ObjectNumber);
+            Assert.True(leaf.TryGetValue(NameToken.Ff, out var flags));
+            Assert.Same(leaf, flags.Source);
+            Assert.False(leaf.TryGetValue(NameToken.T, out _));
+            Assert.False(leaf.TryGetValue(NameToken.Aa, out _));
+        }
+
+        [Theory]
+        [InlineData("<< /Fields [<< /FT /Tx >>] >>")]
+        [InlineData("<< /Fields [5 0 R] >>")]
+        public void AcroFormRequiresIndirectFieldEntries(string root)
+        {
+            using var document = OpenTree(root, "<< /Kids [<< /Subtype /Widget >>] >>");
+            Assert.Throws<PdfDocumentFormatException>(() =>
+                document.Structure.EnumerateTree(Root, PdfTreeRules.AcroForm).ToArray());
+        }
+
         private static IndirectReferenceToken Root => new IndirectReferenceToken(new IndirectReference(4, 0));
 
         private static PdfDocument OpenTree(params string[] objects)

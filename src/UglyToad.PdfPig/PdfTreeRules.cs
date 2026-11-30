@@ -3,6 +3,7 @@ namespace UglyToad.PdfPig
     using System;
     using System.Collections.Generic;
     using Core;
+    using Parser.Parts;
     using Tokens;
 
     /// <summary>
@@ -17,6 +18,16 @@ namespace UglyToad.PdfPig
         /// <param name="reference">The final indirect reference to the child, or null for an inline dictionary.</param>
         public delegate bool ChildFilter(Structure structure, DictionaryToken parent, DictionaryToken candidate,
             IndirectReference? reference);
+
+        /// <summary>
+        /// Follows the fields of an AcroForm dictionary and their kids. Standalone widget annotations
+        /// are excluded. Reads the common inheritable field entries FT, Ff, V and DV, the variable text
+        /// entries DA and Q, and the text field entry MaxLen. Partial field names remain local.
+        /// </summary>
+        public static PdfTreeRules AcroForm { get; } = new PdfTreeRules(
+            dictionary => dictionary.ContainsKey(NameToken.Fields) ? NameToken.Fields : NameToken.Kids,
+            [NameToken.Ft, NameToken.Ff, NameToken.V, NameToken.Dv, NameToken.Da, NameToken.Q, NameToken.MaxLen],
+            IsFormField);
 
         private readonly HashSet<NameToken> inheritableKeys;
 
@@ -35,5 +46,24 @@ namespace UglyToad.PdfPig
         }
 
         internal bool IsInheritable(NameToken key) => inheritableKeys.Contains(key);
+
+        private static bool IsFormField(Structure structure, DictionaryToken parent, DictionaryToken candidate,
+            IndirectReference? reference)
+        {
+            if (!reference.HasValue)
+            {
+                throw new PdfDocumentFormatException("An AcroForm field array must contain indirect references.");
+            }
+
+            // Fields contains root fields. Kids can also contain a field's separate widget annotations.
+            if (parent.ContainsKey(NameToken.Fields) || candidate.ContainsKey(NameToken.T) ||
+                candidate.ContainsKey(NameToken.Ft) || candidate.ContainsKey(NameToken.V))
+            {
+                return true;
+            }
+
+            return !candidate.TryGet(NameToken.Subtype, out var subtype) ||
+                !NameToken.Widget.Equals(DirectObjectFinder.Resolve(subtype, structure.TokenScanner, out _));
+        }
     }
 }
