@@ -34,12 +34,11 @@ public class DictionaryValueLocationTests
         var location = structure.LocateDictionaryValue(owner, NameToken.Contents);
 
         var expected = Encoding.ASCII.GetString(pdf).LastIndexOf(contents, StringComparison.Ordinal);
-        Assert.Equal(((long)expected, (long)expected + contents.Length), location.ByteRange);
-        Assert.False(location.IsInObjectStream);
+        Assert.Equal(((long)expected, (long)expected + contents.Length), location);
         Assert.Equal(position, structure.TokenScanner.CurrentPosition);
         var field = structure.GetObject(Field);
         Assert.Equal("5 0 R", Slice(pdf, structure.LocateDictionaryValue(field, NameToken.V)));
-        Assert.Null(structure.LocateDictionaryValue(field, NameToken.V, NameToken.Contents).ByteRange);
+        Assert.Null(structure.LocateDictionaryValue(field, NameToken.V, NameToken.Contents));
     }
 
     [Fact]
@@ -54,7 +53,7 @@ public class DictionaryValueLocationTests
         Assert.True(((DictionaryToken)child.Data).TryGet(NameToken.Parent, out IndirectReferenceToken reference));
         var parent = structure.GetObject(reference.Data);
 
-        Assert.Null(structure.LocateDictionaryValue(child, NameToken.V, NameToken.Contents).ByteRange);
+        Assert.Null(structure.LocateDictionaryValue(child, NameToken.V, NameToken.Contents));
         Assert.Equal(contents, Slice(pdf, structure.LocateDictionaryValue(parent, NameToken.V, NameToken.Contents)));
     }
 
@@ -75,15 +74,17 @@ public class DictionaryValueLocationTests
 
         Assert.Equal("(same)", Slice(pdf, current));
         Assert.Equal("(same)", Slice(pdf, previous));
-        Assert.True(previous.ByteRange.Value.End <= original.Length);
-        Assert.True(current.ByteRange.Value.Start >= original.Length);
+        Assert.True(previous.Value.End <= original.Length);
+        Assert.True(current.Value.Start >= original.Length);
     }
 
     [Theory]
     [InlineData("[]")]
     [InlineData("[1 2 3 << /A (x) >> []]")]
     [InlineData("<< /A [1 0 R] >>")]
-    [InlineData("(one(two)\r\n/three)")]
+    [InlineData("(one(two)\n/three)")]
+    [InlineData(@"(a\)b)")]
+    [InlineData(@"(\()")]
     [InlineData("/A#20Name")]
     [InlineData("5 % comment\n 0 R")]
     [InlineData("-0.5")]
@@ -105,6 +106,9 @@ public class DictionaryValueLocationTests
     [InlineData("<< /V (first) /V (second) >>")]
     [InlineData("<< /Other (no V) >>")]
     [InlineData("<< /V <0x> >>")]
+    [InlineData("<< /V <0x /W 1 >>")]
+    [InlineData("<< /V (one(two)\r\n/three) >>")]
+    [InlineData("<< /V (one\\)\r/three) >>")]
     [InlineData("<< /V (unclosed >>")]
     [InlineData("<< /V [1 2 >>")]
     [InlineData("<< /V 1")]
@@ -118,8 +122,7 @@ public class DictionaryValueLocationTests
         var offset = structure.CrossReferenceTable.ObjectOffsets[Field];
         var position = structure.TokenScanner.CurrentPosition;
         var location = structure.LocateDictionaryValue(Field, offset, NameToken.V);
-        Assert.Null(location.ByteRange);
-        Assert.False(location.IsInObjectStream);
+        Assert.Null(location);
         Assert.Equal(position, structure.TokenScanner.CurrentPosition);
     }
 
@@ -129,14 +132,30 @@ public class DictionaryValueLocationTests
         using var document = PdfDocument.Open(BuildPdf("<< /V 1 >>"));
         var structure = document.Structure;
         var field = structure.GetObject(Field);
-        Assert.Null(structure.LocateDictionaryValue(Signature, field.Position, NameToken.V).ByteRange);
-        Assert.Null(structure.LocateDictionaryValue(new IndirectReference(4, 1), field.Position, NameToken.V).ByteRange);
-        Assert.Null(structure.LocateDictionaryValue(Field, XrefLocation.File(field.Position.Value1 - 1), NameToken.V).ByteRange);
-        Assert.Null(structure.LocateDictionaryValue(Field, XrefLocation.File(long.MaxValue), NameToken.V).ByteRange);
+        Assert.Null(structure.LocateDictionaryValue(Signature, field.Position, NameToken.V));
+        Assert.Null(structure.LocateDictionaryValue(new IndirectReference(4, 1), field.Position, NameToken.V));
+        Assert.Null(structure.LocateDictionaryValue(Field, XrefLocation.File(field.Position.Value1 - 1), NameToken.V));
+        Assert.Null(structure.LocateDictionaryValue(Field, XrefLocation.File(long.MaxValue), NameToken.V));
         Assert.Throws<ArgumentException>(() => structure.LocateDictionaryValue(field));
         Assert.Throws<ArgumentException>(() => structure.LocateDictionaryValue(field, NameToken.V, null));
         Assert.Throws<ArgumentNullException>(() => structure.LocateDictionaryValue(field, null));
         Assert.Throws<ArgumentNullException>(() => structure.LocateDictionaryValue(null, NameToken.V));
+    }
+
+    [Fact]
+    public void RejectsAnOffsetInTheMiddleOfAnObjectNumber()
+    {
+        var pdf = IntegrationHelpers.BuildPdf([
+            "<< /Type /Catalog /Pages 2 0 R >>",
+            "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] >>",
+            .. Enumerable.Repeat("null", 10),
+            "<< /V (value) >>"]);
+        using var document = PdfDocument.Open(pdf);
+        var structure = document.Structure;
+        var offset = structure.GetObject(new IndirectReference(14, 0)).Position.Value1;
+
+        Assert.Null(structure.LocateDictionaryValue(Field, XrefLocation.File(offset + 1), NameToken.V));
     }
 
     [Fact]
@@ -146,8 +165,7 @@ public class DictionaryValueLocationTests
         var structure = document.Structure;
         var entry = structure.CrossReferenceTable.ObjectOffsets.First(x => x.Value.Type == XrefEntryType.ObjectStream);
         var location = structure.LocateDictionaryValue(structure.GetObject(entry.Key), NameToken.Type);
-        Assert.True(location.IsInObjectStream);
-        Assert.Null(location.ByteRange);
+        Assert.Null(location);
     }
 
     [Fact]
@@ -176,10 +194,10 @@ public class DictionaryValueLocationTests
         Assert.Equal("/Catalog", Slice(pdf, structure.LocateDictionaryValue(catalog, NameToken.Type)));
     }
 
-    private static string Slice(byte[] bytes, PdfValueLocation location)
+    private static string Slice(byte[] bytes, (long Start, long End)? location)
     {
-        Assert.True(location.ByteRange.HasValue);
-        var (start, end) = location.ByteRange.Value;
+        Assert.True(location.HasValue);
+        var (start, end) = location.Value;
         return Encoding.ASCII.GetString(bytes, (int)start, (int)(end - start));
     }
 }

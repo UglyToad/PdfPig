@@ -91,7 +91,8 @@
         /// </summary>
         /// <param name="owner">The object containing the first dictionary, obtained from this document.</param>
         /// <param name="path">One or more dictionary keys, in order from the owner to the value.</param>
-        public PdfValueLocation LocateDictionaryValue(ObjectToken owner, params NameToken[] path)
+        /// <returns>Absolute start (inclusive) and end (exclusive) offsets, or null when no range can be established.</returns>
+        public (long Start, long End)? LocateDictionaryValue(ObjectToken owner, params NameToken[] path)
         {
             if (owner is null)
             {
@@ -108,7 +109,11 @@
         /// <param name="owner">The expected object number and generation.</param>
         /// <param name="location">The owner's absolute file position or object stream location in this document.</param>
         /// <param name="path">One or more direct dictionary keys. Intermediate references are never followed.</param>
-        public PdfValueLocation LocateDictionaryValue(IndirectReference owner, XrefLocation location, params NameToken[] path)
+        /// <returns>
+        /// Absolute start (inclusive) and end (exclusive) offsets, including delimiters.
+        /// Object stream members and missing, ambiguous or malformed paths return null.
+        /// </returns>
+        public (long Start, long End)? LocateDictionaryValue(IndirectReference owner, XrefLocation location, params NameToken[] path)
         {
             if (path is null)
             {
@@ -120,14 +125,9 @@
                 throw new ArgumentException("Provide at least one dictionary key and no null keys.", nameof(path));
             }
 
-            if (location.Type == XrefEntryType.ObjectStream)
-            {
-                return PdfValueLocation.InObjectStream;
-            }
-
             if (location.Type != XrefEntryType.File || location.Value1 < 0 || location.Value1 >= inputBytes.Length)
             {
-                return default;
+                return null;
             }
 
             var position = inputBytes.CurrentOffset;

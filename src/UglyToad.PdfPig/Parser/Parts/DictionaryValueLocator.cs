@@ -1,6 +1,7 @@
 namespace UglyToad.PdfPig.Parser.Parts;
 
 using Core;
+using Tokenization;
 using Tokenization.Scanner;
 using Tokens;
 
@@ -11,9 +12,9 @@ using Tokens;
 internal sealed class DictionaryValueLocator(IInputBytes bytes, StackDepthGuard depth, NameToken[] path)
 {
     private readonly CoreTokenScanner nameScanner = new CoreTokenScanner(bytes, depth);
-    private PdfValueLocation result;
+    private (long Start, long End)? result;
 
-    public PdfValueLocation Locate(IndirectReference owner)
+    public (long Start, long End)? Locate(IndirectReference owner)
     {
         if ((bytes.CurrentOffset > 0 && !ReadHelper.IsEndOfName(bytes.CurrentByte)) ||
             !ReadUnsignedInteger(out var number) || number != owner.ObjectNumber)
@@ -72,7 +73,7 @@ internal sealed class DictionaryValueLocator(IInputBytes bytes, StackDepthGuard 
 
             if (leaf)
             {
-                result = new PdfValueLocation((start, bytes.CurrentOffset));
+                result = (start, bytes.CurrentOffset);
             }
 
             SkipTrivia();
@@ -167,6 +168,12 @@ internal sealed class DictionaryValueLocator(IInputBytes bytes, StackDepthGuard 
                         return true;
                     }
                     break;
+            }
+
+            // If the tokenizer could end this string early, the dictionary has no reliable range.
+            if (bytes.CurrentByte == ')' && StringTokenizer.HasRecoveryTerminator(bytes))
+            {
+                return false;
             }
         }
         return false;

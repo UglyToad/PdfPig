@@ -94,9 +94,10 @@ namespace UglyToad.PdfPig.Tokenization
                         {
                             builder.Append(b);
                         }
-
-                        // TODO: Check for other ends of string where the string is improperly formatted. See commented method
-                        numberOfBrackets = CheckForEndOfString(numberOfBrackets, inputBytes);
+                        if (HasRecoveryTerminator(inputBytes))
+                        {
+                            numberOfBrackets = 0;
+                        }
 
                         break;
                     case '(':
@@ -226,39 +227,21 @@ namespace UglyToad.PdfPig.Tokenization
             }
         }
 
-        private static int CheckForEndOfString(int numberOfBrackets, IInputBytes bytes)
+        internal static bool HasRecoveryTerminator(IInputBytes bytes)
         {
-            const byte lineFeed = 10;
-            const byte carriageReturn = 13;
-
-            var braces = numberOfBrackets;
-            var nextThreeBytes = new byte[3];
-
+            Span<byte> nextThreeBytes = stackalloc byte[3];
             var startAt = bytes.CurrentOffset;
-
             var amountRead = bytes.Read(nextThreeBytes);
-
-            // Check the next 3 bytes if available
-            // The following cases are valid indicators for the end of the string
-            // 1. Next line contains another COSObject: CR + LF + '/'
-            // 2. COSDictionary ends in the next line: CR + LF + '>'
-            // 3. Next line contains another COSObject: CR + '/'
-            // 4. COSDictionary ends in the next line: CR + '>'
-            if (amountRead == 3 && nextThreeBytes[0] == carriageReturn)
-            {
-                if ((nextThreeBytes[1] == lineFeed && (nextThreeBytes[2] == '/') || nextThreeBytes[2] == '>')
-                    || nextThreeBytes[1] == '/' || nextThreeBytes[1] == '>')
-                {
-                    braces = 0;
-                }
-            }
 
             if (amountRead > 0)
             {
                 bytes.Seek(startAt);
             }
 
-            return braces;
+            // Preserve the lenient tokenizer's look-ahead for a key or dictionary closing delimiter.
+            return amountRead == 3 && nextThreeBytes[0] == '\r' &&
+                (nextThreeBytes[1] is (byte)'/' or (byte)'>' || nextThreeBytes[2] == '>' ||
+                 (nextThreeBytes[1] == '\n' && nextThreeBytes[2] == '/'));
         }
     }
 }
