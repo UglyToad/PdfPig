@@ -1,8 +1,8 @@
 namespace UglyToad.PdfPig.Tests.Integration
 {
     using System.Globalization;
-    using static TestPdfBuilder;
     using System.Text;
+    using static IntegrationHelpers;
     using UglyToad.PdfPig.AcroForms;
     using UglyToad.PdfPig.AcroForms.Fields;
     using UglyToad.PdfPig.Content;
@@ -242,6 +242,5 @@ namespace UglyToad.PdfPig.Tests.Integration
         {
             return $"<< /Length {Encoding.ASCII.GetByteCount(content).ToString(CultureInfo.InvariantCulture)} >>\nstream\n{content}\nendstream";
         }
-
     }
 }

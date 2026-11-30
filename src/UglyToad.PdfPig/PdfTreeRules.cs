@@ -22,11 +22,12 @@ namespace UglyToad.PdfPig
         /// <summary>
         /// Follows the fields of an AcroForm dictionary and their kids. Standalone widget annotations
         /// are excluded. Reads the common inheritable field entries FT, Ff, V and DV, the variable text
-        /// entries DA and Q, and the text field entry MaxLen. Partial field names remain local.
+        /// entries DA and Q, the text field entry MaxLen, and the button field entry Opt.
+        /// Partial field names remain local.
         /// </summary>
         public static PdfTreeRules AcroForm { get; } = new PdfTreeRules(
             dictionary => dictionary.ContainsKey(NameToken.Fields) ? NameToken.Fields : NameToken.Kids,
-            [NameToken.Ft, NameToken.Ff, NameToken.V, NameToken.Dv, NameToken.Da, NameToken.Q, NameToken.MaxLen],
+            [NameToken.Ft, NameToken.Ff, NameToken.V, NameToken.Dv, NameToken.Da, NameToken.Q, NameToken.MaxLen, NameToken.Opt],
             IsFormField);
 
         private readonly HashSet<NameToken> inheritableKeys;

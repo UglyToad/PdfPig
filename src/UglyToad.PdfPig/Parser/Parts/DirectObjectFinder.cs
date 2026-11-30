@@ -42,8 +42,12 @@ namespace UglyToad.PdfPig.Parser.Parts
 
                     scanner.StackDepthGuard.Enter();
                     entered++;
-                    var obj = scanner.Get(next.Data)
-                        ?? throw new PdfDocumentFormatException($"Missing tree object {next.Data}.");
+                    var obj = scanner.Get(next.Data);
+                    if (obj is null)
+                    {
+                        reference = null;
+                        return NullToken.Instance;
+                    }
                     reference = obj.Number;
                     token = obj.Data;
                 }

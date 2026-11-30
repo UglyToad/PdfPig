@@ -1,4 +1,4 @@
-namespace UglyToad.PdfPig.Tests
+﻿namespace UglyToad.PdfPig.Tests
 {
     using System.Reflection;
     using PdfPig.Graphics.Operations;

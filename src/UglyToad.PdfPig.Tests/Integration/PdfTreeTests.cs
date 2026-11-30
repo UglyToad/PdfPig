@@ -69,6 +69,38 @@ namespace UglyToad.PdfPig.Tests.Integration
         }
 
         [Fact]
+        public void VisitsInlineChildrenOfSharedArraysOnce()
+        {
+            using var document = OpenTree("<< /Kids [5 0 R 6 0 R] >>",
+                "<< /Kids 7 0 R /V (first) >>", "<< /Kids 7 0 R /V (second) >>",
+                "[<< /T (inline) >>]");
+            var nodes = document.Structure.EnumerateTree(Root, Rules).ToArray();
+
+            Assert.Equal(new long?[] { 4, 5, 6, null }, nodes.Select(n => n.Reference?.ObjectNumber));
+            Assert.True(nodes[1].HasChildren);
+            Assert.True(nodes[2].HasChildren);
+            Assert.True(nodes[3].TryGetValue(NameToken.V, out var value));
+            Assert.Same(nodes[1], value.Source);
+        }
+
+        [Fact]
+        public void SharedArrayEntriesCanBeAcceptedByDifferentParentFilters()
+        {
+            var rules = new PdfTreeRules(_ => NameToken.Kids, isChild: (_, parent, child, _) =>
+                !parent.TryGet(NameToken.T, out var parentName) || child.TryGet(NameToken.T, out var name) && name.Equals(parentName));
+            using var document = OpenTree("<< /Kids [5 0 R 6 0 R] >>",
+                "<< /Kids 7 0 R /T (first) >>", "<< /Kids 7 0 R /T (second) >>",
+                "[<< /T (first) >> << /T (second) >>]");
+            var nodes = document.Structure.EnumerateTree(Root, rules).ToArray();
+
+            Assert.Equal(new long?[] { 4, 5, 6, null, null }, nodes.Select(n => n.Reference?.ObjectNumber));
+            Assert.True(nodes[1].HasChildren);
+            Assert.True(nodes[2].HasChildren);
+            Assert.True(nodes[4].TryGetValue(NameToken.T, out var value));
+            Assert.Equal("second", Assert.IsType<StringToken>(value.Token).Data);
+        }
+
+        [Fact]
         public void AppliesCustomRulesToLocalDictionariesAndKeepsArrayOrder()
         {
             var rules = new PdfTreeRules(d => d.ContainsKey(NameToken.Fields) ? NameToken.Fields : NameToken.Kids,
@@ -86,7 +118,6 @@ namespace UglyToad.PdfPig.Tests.Integration
         [Theory]
         [InlineData("<< /Kids 17 >>")]
         [InlineData("<< /Kids [42] >>")]
-        [InlineData("<< /Kids [99 0 R] >>")]
         [InlineData("<< /Kids 5 0 R >>")]
         public void ReportsMalformedChildArraysAndReferences(string root)
         {
@@ -94,14 +125,37 @@ namespace UglyToad.PdfPig.Tests.Integration
             Assert.Throws<PdfDocumentFormatException>(() => document.Structure.EnumerateTree(Root, Rules).ToArray());
         }
 
-        [Fact]
-        public void MissingOrNullLocalValueInheritsAndAbsentChildrenMakeALeaf()
+        [Theory]
+        [InlineData("null")]
+        [InlineData("99 0 R")]
+        public void NullAndUndefinedLocalEntriesInheritAndAbsentChildrenMakeALeaf(string absent)
         {
-            using var document = OpenTree("<< /V (root) /Kids [5 0 R] >>", "<< /V null /Kids null >>");
-            var leaf = document.Structure.EnumerateTree(Root, Rules).Last();
+            using var document = OpenTree($"<< /V (root) /Kids [5 0 R {absent}] >>", $"<< /V {absent} /Kids {absent} >>");
+            var nodes = document.Structure.EnumerateTree(Root, Rules).ToArray();
+            Assert.Equal(new long?[] { 4, 5 }, nodes.Select(n => n.Reference?.ObjectNumber));
+            var leaf = nodes[1];
             Assert.False(leaf.HasChildren);
             Assert.True(leaf.TryGetValue(NameToken.V, out var value));
             Assert.Equal(4, value.Source.Reference?.ObjectNumber);
+            Assert.Null(value.Reference);
+        }
+
+        [Fact]
+        public void AcroFormVisitsDuplicatedFieldsUnderTheirParentAndStillVisitsOrphans()
+        {
+            using var document = OpenTree("<< /Fields [6 0 R 7 0 R 5 0 R] >>",
+                "<< /FT /Btn /Opt [(export)] /Kids [6 0 R] >>",
+                "<< /Parent 5 0 R /T (child) >>",
+                "<< /Parent 99 0 R /T (orphan) >>");
+            var nodes = document.Structure.EnumerateTree(Root, PdfTreeRules.AcroForm).ToArray();
+
+            Assert.Equal(new long?[] { 4, 5, 6, 7 }, nodes.Select(n => n.Reference?.ObjectNumber));
+            Assert.True(nodes[2].TryGetValue(NameToken.Ft, out var type));
+            Assert.Equal(NameToken.Btn, type.Token);
+            Assert.True(nodes[2].TryGetValue(NameToken.Opt, out var options));
+            Assert.Same(nodes[1], options.Source);
+            Assert.Equal("export", Assert.IsType<StringToken>(Assert.Single(Assert.IsType<ArrayToken>(options.Token).Data)).Data);
+            Assert.False(nodes[3].TryGetValue(NameToken.Ft, out _));
         }
 
         [Fact]
@@ -172,7 +226,7 @@ namespace UglyToad.PdfPig.Tests.Integration
 
         private static PdfDocument OpenTree(params string[] objects)
         {
-            return PdfDocument.Open(TestPdfBuilder.BuildPdf([
+            return PdfDocument.Open(IntegrationHelpers.BuildPdf([
                 "<< /Type /Catalog /Pages 2 0 R /AcroForm 4 0 R >>",
                 "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
                 "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] >>",

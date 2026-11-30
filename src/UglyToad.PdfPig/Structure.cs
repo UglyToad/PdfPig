@@ -1,4 +1,4 @@
-namespace UglyToad.PdfPig
+﻿namespace UglyToad.PdfPig
 {
     using System;
     using System.Collections.Generic;
@@ -72,8 +72,10 @@ namespace UglyToad.PdfPig
 
         /// <summary>
         /// Enumerates a dictionary, dictionary object or reference to one, including the root, in breadth-first order.
-        /// Children retain array order. Shared indirect nodes use the first accepted path. Inheritance starts at the
-        /// supplied root. To retain the context of a previously visited node, use <see cref="PdfTreeNode.EnumerateSubtree"/>.
+        /// Children retain array order. Shared indirect nodes and inline entries of shared indirect arrays use the
+        /// first accepted path. AcroForm root entries with a Parent entry are deferred until after the ordinary
+        /// breadth-first traversal. Inheritance starts at the supplied root. To retain the
+        /// context of a previously visited node, use <see cref="PdfTreeNode.EnumerateSubtree"/>.
         /// Enumerate and read values while the document is open.
         /// </summary>
         public IEnumerable<PdfTreeNode> EnumerateTree(IToken root, PdfTreeRules rules)
@@ -87,7 +89,7 @@ namespace UglyToad.PdfPig
                 throw new ArgumentNullException(nameof(rules));
             }
 
-            return new PdfTreeNode(this, rules, root, null).EnumerateSubtree();
+            return new PdfTreeNode(this, rules, root).EnumerateSubtree();
         }
 
         /// <summary>

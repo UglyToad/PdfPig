@@ -12,6 +12,8 @@ namespace UglyToad.PdfPig
         private readonly Structure structure;
         private readonly PdfTreeRules rules;
         private readonly PdfTreeNode? parent;
+        private readonly (IndirectReference Array, int Index)? inlinePosition;
+        private Dictionary<NameToken, PdfTreeValue?>? inheritedValues;
 
         /// <summary>The original dictionary, containing only the node's own entries.</summary>
         public DictionaryToken Dictionary { get; }
@@ -22,19 +24,29 @@ namespace UglyToad.PdfPig
         /// <summary>Whether any child passes the rules, including an edge to a previously visited node.</summary>
         public bool HasChildren { get; private set; }
 
-        internal PdfTreeNode(Structure structure, PdfTreeRules rules, IToken token, PdfTreeNode? parent)
+        internal PdfTreeNode(Structure structure, PdfTreeRules rules, IToken token)
         {
             this.structure = structure;
             this.rules = rules;
-            this.parent = parent;
             Dictionary = DirectObjectFinder.Resolve(token, structure.TokenScanner, out var reference) as DictionaryToken
                 ?? throw new PdfDocumentFormatException("Expected a dictionary as a tree node.");
             Reference = reference;
         }
 
+        private PdfTreeNode(PdfTreeNode parent, DictionaryToken dictionary, IndirectReference? reference,
+            (IndirectReference Array, int Index)? inlinePosition)
+        {
+            structure = parent.structure;
+            rules = parent.rules;
+            this.parent = parent;
+            this.inlinePosition = inlinePosition;
+            Dictionary = dictionary;
+            Reference = reference;
+        }
+
         /// <summary>
         /// Looks up an entry, resolving indirect references and retaining the node on which it was defined.
-        /// Only keys configured as inheritable are read from ancestors. A PDF null entry is treated as absent.
+        /// Only keys configured as inheritable are read from ancestors. PDF null and undefined references are treated as absent.
         /// </summary>
         public bool TryGetValue(NameToken key, out PdfTreeValue value)
         {
@@ -43,17 +55,47 @@ namespace UglyToad.PdfPig
                 throw new ArgumentNullException(nameof(key));
             }
 
-            var inherit = rules.IsInheritable(key);
-            for (PdfTreeNode? node = this; node != null; node = inherit ? node.parent : null)
+            if (!rules.IsInheritable(key))
             {
-                if (node.Dictionary.TryGet(key, out var raw))
+                return TryGetLocalValue(key, out value);
+            }
+
+            PdfTreeValue? inherited = null;
+            PdfTreeNode? node = this;
+            for (; node is not null; node = node.parent)
+            {
+                if (node.inheritedValues?.TryGetValue(key, out inherited) == true)
                 {
-                    var resolved = DirectObjectFinder.Resolve(raw, structure.TokenScanner, out var reference);
-                    if (resolved is not NullToken)
-                    {
-                        value = new PdfTreeValue(resolved, node, reference);
-                        return true;
-                    }
+                    break;
+                }
+
+                if (node.TryGetLocalValue(key, out var local))
+                {
+                    inherited = local;
+                    (node.inheritedValues ??= [])[key] = inherited;
+                    break;
+                }
+            }
+
+            // Cache the result along the traversed path, including missing values, without recursion.
+            for (var descendant = this; descendant != node; descendant = descendant.parent!)
+            {
+                (descendant.inheritedValues ??= [])[key] = inherited;
+            }
+
+            value = inherited.GetValueOrDefault();
+            return inherited.HasValue;
+        }
+
+        private bool TryGetLocalValue(NameToken key, out PdfTreeValue value)
+        {
+            if (Dictionary.TryGet(key, out var raw))
+            {
+                var resolved = DirectObjectFinder.Resolve(raw, structure.TokenScanner, out var reference);
+                if (resolved is not NullToken)
+                {
+                    value = new PdfTreeValue(resolved, this, reference);
+                    return true;
                 }
             }
 
@@ -68,6 +110,7 @@ namespace UglyToad.PdfPig
         public IEnumerable<PdfTreeNode> EnumerateSubtree()
         {
             var visited = new HashSet<IndirectReference>();
+            var visitedInline = new HashSet<(IndirectReference Array, int Index)>();
             var root = this;
             for (var node = this; node != null; node = node.parent)
             {
@@ -76,55 +119,121 @@ namespace UglyToad.PdfPig
                 {
                     visited.Add(reference);
                 }
+                if (node.inlinePosition is { } position)
+                {
+                    visitedInline.Add(position);
+                }
             }
 
             var pending = new Queue<PdfTreeNode>();
+            var deferred = new Queue<PdfTreeNode>();
+            var expandedArrays = new Dictionary<IndirectReference, bool>();
             pending.Enqueue(this);
-            while (pending.Count > 0)
+            while (pending.Count > 0 || deferred.Count > 0)
             {
+                if (pending.Count == 0)
+                {
+                    EnqueueUnvisited(deferred.Dequeue());
+                    continue;
+                }
+
                 var node = pending.Dequeue();
+                var children = node.GetChildArray(out var arrayReference);
+                if (children is null)
+                {
+                    node.HasChildren = false;
+                    yield return node;
+                    continue;
+                }
+
+                // Without a parent-dependent filter, a shared array has the same children at every edge.
+                var cacheArray = rules.IsChild is null && arrayReference.HasValue;
+                if (cacheArray && expandedArrays.TryGetValue(arrayReference.GetValueOrDefault(), out var hasChildren))
+                {
+                    node.HasChildren = hasChildren;
+                    yield return node;
+                    continue;
+                }
+
                 var any = false;
-                foreach (var child in node.GetChildren())
+                var deferParentedFields = ReferenceEquals(rules, PdfTreeRules.AcroForm) &&
+                    node.Dictionary.ContainsKey(NameToken.Fields);
+                foreach (var child in node.GetChildren(children, arrayReference))
                 {
                     any = true;
-                    if (child.Reference is { } reference && (!visited.Add(reference) ||
-                        (root.Reference is null && ReferenceEquals(child.Dictionary, root.Dictionary))))
+                    if (deferParentedFields && child.Dictionary.ContainsKey(NameToken.Parent))
                     {
-                        continue;
+                        deferred.Enqueue(child);
                     }
+                    else
+                    {
+                        EnqueueUnvisited(child);
+                    }
+                }
 
-                    pending.Enqueue(child);
+                if (cacheArray)
+                {
+                    expandedArrays.Add(arrayReference.GetValueOrDefault(), any);
                 }
 
                 node.HasChildren = any;
                 yield return node;
             }
+
+            void EnqueueUnvisited(PdfTreeNode child)
+            {
+                if (child.Reference is { } reference)
+                {
+                    if (!visited.Add(reference) || (root.Reference is null && ReferenceEquals(child.Dictionary, root.Dictionary)))
+                    {
+                        return;
+                    }
+                }
+                else if (child.inlinePosition is { } position && !visitedInline.Add(position))
+                {
+                    return;
+                }
+
+                pending.Enqueue(child);
+            }
         }
 
-        private IEnumerable<PdfTreeNode> GetChildren()
+        private ArrayToken? GetChildArray(out IndirectReference? arrayReference)
         {
             var key = rules.GetChildrenKey(Dictionary);
             if (key is null || !Dictionary.TryGet(key, out var raw))
             {
-                yield break;
+                arrayReference = null;
+                return null;
             }
 
-            var resolved = DirectObjectFinder.Resolve(raw, structure.TokenScanner, out _);
+            var resolved = DirectObjectFinder.Resolve(raw, structure.TokenScanner, out arrayReference);
             if (resolved is NullToken)
             {
-                yield break;
-            }
-            if (resolved is not ArrayToken children)
-            {
-                throw new PdfDocumentFormatException($"Expected an array at {key} in the tree node.");
+                return null;
             }
 
-            foreach (var entry in children.Data)
+            return resolved as ArrayToken ?? throw new PdfDocumentFormatException($"Expected an array at {key} in the tree node.");
+        }
+
+        private IEnumerable<PdfTreeNode> GetChildren(ArrayToken children, IndirectReference? arrayReference)
+        {
+            for (var i = 0; i < children.Data.Count; i++)
             {
-                var child = new PdfTreeNode(structure, rules, entry, this);
-                if (rules.IsChild is null || rules.IsChild(structure, Dictionary, child.Dictionary, child.Reference))
+                var entry = DirectObjectFinder.Resolve(children.Data[i], structure.TokenScanner, out var reference);
+                if (entry is NullToken)
                 {
-                    yield return child;
+                    continue;
+                }
+                if (entry is not DictionaryToken dictionary)
+                {
+                    throw new PdfDocumentFormatException("Expected a dictionary as a tree node.");
+                }
+                if (rules.IsChild is null || rules.IsChild(structure, Dictionary, dictionary, reference))
+                {
+                    (IndirectReference Array, int Index)? position = reference is null && arrayReference is { } array
+                        ? (array, i) : null;
+                    yield return new PdfTreeNode(this, dictionary, reference, position);
                 }
             }
         }
