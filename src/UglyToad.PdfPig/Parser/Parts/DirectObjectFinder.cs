@@ -1,5 +1,6 @@
 namespace UglyToad.PdfPig.Parser.Parts
 {
+    using System.Collections.Generic;
     using System.Diagnostics.CodeAnalysis;
     using Core;
     using Tokenization.Scanner;
@@ -10,6 +11,54 @@ namespace UglyToad.PdfPig.Parser.Parts
     /// </summary>
     public static class DirectObjectFinder
     {
+        internal static IToken Resolve(IToken token, IPdfTokenScanner scanner, out IndirectReference? reference)
+        {
+            reference = null;
+            if (token is ObjectToken indirectObject)
+            {
+                reference = indirectObject.Number;
+                token = indirectObject.Data;
+            }
+            if (token is not IndirectReferenceToken)
+            {
+                return token;
+            }
+
+            HashSet<IndirectReference>? chain = null;
+            var entered = 0;
+            try
+            {
+                while (token is IndirectReferenceToken next)
+                {
+                    // Most references resolve in one step. Track aliases when a second lookup is needed.
+                    if (reference.HasValue)
+                    {
+                        chain ??= new HashSet<IndirectReference> { reference.Value };
+                        if (!chain.Add(next.Data))
+                        {
+                            throw new PdfDocumentFormatException($"Circular indirect reference at {next.Data}.");
+                        }
+                    }
+
+                    scanner.StackDepthGuard.Enter();
+                    entered++;
+                    var obj = scanner.Get(next.Data)
+                        ?? throw new PdfDocumentFormatException($"Missing tree object {next.Data}.");
+                    reference = obj.Number;
+                    token = obj.Data;
+                }
+            }
+            finally
+            {
+                for (var i = 0; i < entered; i++)
+                {
+                    scanner.StackDepthGuard.Exit();
+                }
+            }
+
+            return token;
+        }
+
         /// <summary>
         /// Try and get the token value, using the <see cref="IPdfTokenScanner"/> if it is a <see cref="IndirectReferenceToken"/>.
         /// </summary>

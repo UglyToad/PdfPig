@@ -1,4 +1,4 @@
-﻿namespace UglyToad.PdfPig.Tests
+namespace UglyToad.PdfPig.Tests
 {
     using System.Reflection;
     using PdfPig.Graphics.Operations;
@@ -326,6 +326,9 @@
                 "UglyToad.PdfPig.Parser.PageContentParser",
                 "UglyToad.PdfPig.Parser.Parts.DirectObjectFinder",
                 "UglyToad.PdfPig.PdfDocument",
+                "UglyToad.PdfPig.PdfTreeNode",
+                "UglyToad.PdfPig.PdfTreeRules",
+                "UglyToad.PdfPig.PdfTreeValue",
                 "UglyToad.PdfPig.PdfExtensions",
                 "UglyToad.PdfPig.Structure",
                 "UglyToad.PdfPig.Tokenization.Scanner.IPdfTokenScanner",
