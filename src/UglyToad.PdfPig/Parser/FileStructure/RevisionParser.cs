@@ -86,7 +86,7 @@ internal static class RevisionParser
         long xrefOffset, long? expectedStartXref, long upperBound)
     {
         bytes.Seek(section.DictionaryEnd);
-        if (!SkipTrivia(bytes) || (section is XrefStream stream && !SkipStreamObject(bytes, stream, upperBound)))
+        if (!SkipTrivia(bytes, upperBound) || (section is XrefStream stream && !SkipStreamObject(bytes, stream, upperBound)))
         {
             return null;
         }
@@ -121,8 +121,8 @@ internal static class RevisionParser
 
         bytes.Seek(bytes.CurrentOffset + length.Long);
         ConsumeEol(bytes);
-        return Consume(bytes, "endstream"u8) && SkipTrivia(bytes, requireSeparator: true) &&
-               Consume(bytes, "endobj"u8) && SkipTrivia(bytes, requireSeparator: true);
+        return Consume(bytes, "endstream"u8) && SkipTrivia(bytes, upperBound, requireSeparator: true) &&
+               Consume(bytes, "endobj"u8) && SkipTrivia(bytes, upperBound, requireSeparator: true);
     }
 
     private static bool ConsumeOffset(IInputBytes bytes, long expected)
@@ -149,10 +149,10 @@ internal static class RevisionParser
         return bytes.CurrentOffset > start && value == expected;
     }
 
-    private static bool SkipTrivia(IInputBytes bytes, bool requireSeparator = false)
+    private static bool SkipTrivia(IInputBytes bytes, long upperBound, bool requireSeparator = false)
     {
         var start = bytes.CurrentOffset;
-        while (bytes.Peek() is byte c)
+        while (bytes.CurrentOffset < upperBound && bytes.Peek() is byte c)
         {
             if (ReadHelper.IsWhitespace(c))
             {
@@ -160,13 +160,15 @@ internal static class RevisionParser
             }
             else if (c == '%')
             {
+                var eofMarker = "%%EOF"u8;
+                var couldBeEof = upperBound - bytes.CurrentOffset > eofMarker.Length;
                 bytes.MoveNext();
-                if (ReadHelper.IsString(bytes, "%%EOF"u8))
+                if (couldBeEof && ReadHelper.IsString(bytes, eofMarker))
                 {
                     return false;
                 }
 
-                while (bytes.MoveNext() && !ReadHelper.IsEndOfLine(bytes.CurrentByte))
+                while (bytes.CurrentOffset < upperBound && bytes.MoveNext() && !ReadHelper.IsEndOfLine(bytes.CurrentByte))
                 {
                 }
             }

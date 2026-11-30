@@ -22,6 +22,7 @@
             using var document = PdfDocument.Open(path);
 
             Assert.Equal(1, document.NumberOfPages);
+            Assert.Empty(document.Structure.Revisions);
         }
 
         [Fact]

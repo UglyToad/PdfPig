@@ -1,6 +1,8 @@
 namespace UglyToad.PdfPig.Tests.Integration;
 
+using PdfPig.Core;
 using PdfPig.CrossReference;
+using PdfPig.Parser.FileStructure;
 using PdfPig.Tokens;
 using PdfPig.Writer;
 
@@ -86,6 +88,58 @@ public class DocumentRevisionTests
     }
 
     [Fact]
+    public void EarlierStartxrefMustPointToItsExactXref()
+    {
+        var bytes = File.ReadAllBytes(IntegrationHelpers.GetDocumentPath("bold-italic.pdf"));
+        var offset = bytes.AsSpan().IndexOf("startxref"u8) + "startxref"u8.Length;
+        var entry = bytes.AsSpan(offset).IndexOf("99880"u8);
+        Assert.InRange(entry, 0, 2);
+        "99881"u8.CopyTo(bytes.AsSpan(offset + entry));
+
+        using var document = PdfDocument.Open(bytes);
+        Assert.Collection(document.Structure.Revisions,
+            first =>
+            {
+                Assert.Equal(99880, Assert.Single(first.CrossReferenceParts).Offset);
+                Assert.Null(first.EofEndOffset);
+                Assert.Null(first.EndOffset);
+            },
+            last => Assert.Equal(bytes.Length, last.EndOffset));
+    }
+
+    [Fact]
+    public void LatestFooterMustBeTheStartxrefUsedToOpenTheDocument()
+    {
+        using var document = PdfDocument.Open(IntegrationHelpers.GetSpecificTestDocumentPath("document_with_failed_fonts.pdf"));
+        var revision = Assert.Single(document.Structure.Revisions);
+        Assert.Null(revision.EofEndOffset);
+        Assert.Null(revision.EndOffset);
+    }
+
+    [Fact]
+    public void InexactHybridSectionsLeaveTheBoundaryUnconfirmed()
+    {
+        using var document = PdfDocument.Open(IntegrationHelpers.GetSpecificTestDocumentPath("InvalidCast.pdf"));
+        Assert.Null(document.Structure.Revisions[1].EofEndOffset);
+        Assert.Null(document.Structure.Revisions[1].EndOffset);
+    }
+
+    [Fact]
+    public void FooterMustEndBeforeTheNextXrefSection()
+    {
+        using var bytes = new MemoryInputBytes("xref\nstartxref\n0\n%%EOF\n"u8.ToArray());
+        var offsets = new Dictionary<IndirectReference, XrefLocation>();
+        var earlier = new XrefTable(0, offsets, DictionaryToken.Empty, 4, XrefOffsetCorrection.None, 0);
+        var later = new XrefTable(bytes.Length - 1, offsets, DictionaryToken.Empty, bytes.Length, XrefOffsetCorrection.None, 0);
+        var parts = new[] { CrossReferenceTablePart.FromXrefSection(later), CrossReferenceTablePart.FromXrefSection(earlier) };
+
+        var revisions = RevisionParser.Read(bytes, [later, earlier], parts, [0, 1], null);
+
+        Assert.Null(revisions[0].EofEndOffset);
+        Assert.Null(revisions[0].EndOffset);
+    }
+
+    [Fact]
     public void LocallyCorrectedXrefOffsetLeavesTheBoundaryUnconfirmed()
     {
         var bytes = File.ReadAllBytes(IntegrationHelpers.GetDocumentPath("data.pdf"));
@@ -138,5 +192,29 @@ public class DocumentRevisionTests
         var revision = Assert.Single(document.Structure.Revisions);
         Assert.Equal(eofEnd, revision.EofEndOffset);
         Assert.Equal(eofEnd + eolLength, revision.EndOffset);
+    }
+
+    [Fact]
+    public void AnUpdateStartingWithLfCanExtendThePreviousRevisionsCrLineEnding()
+    {
+        var original = File.ReadAllBytes(IntegrationHelpers.GetDocumentPath("data.pdf"));
+        Assert.Equal((byte)'\n', original[original.Length - 1]);
+        original[original.Length - 1] = (byte)'\r';
+        using var document = PdfDocument.Open(original);
+        Assert.Equal(original.Length, Assert.Single(document.Structure.Revisions).EndOffset);
+
+        var builder = new PdfIncrementalUpdateBuilder(document);
+        builder.AddObject(new StringToken("Added in the second revision"));
+        var updated = builder.Build();
+        using var reopened = PdfDocument.Open(updated);
+
+        Assert.Equal((byte)'\n', updated[original.Length]);
+        Assert.Collection(reopened.Structure.Revisions,
+            first =>
+            {
+                Assert.Equal(original.Length - 1, first.EofEndOffset);
+                Assert.Equal(original.Length + 1, first.EndOffset);
+            },
+            last => Assert.Equal(updated.Length, last.EndOffset));
     }
 }

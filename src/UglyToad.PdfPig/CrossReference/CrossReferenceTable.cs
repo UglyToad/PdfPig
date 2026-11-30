@@ -14,7 +14,7 @@
     /// </summary>
     public class CrossReferenceTable
     {
-        private readonly IReadOnlyList<CrossReferenceTablePart> parts;
+        private readonly CrossReferenceTablePart[] parts;
         private readonly Dictionary<IndirectReference, XrefLocation> objectOffsets;
 
         /// <summary>
@@ -52,7 +52,7 @@
         internal bool IsBruteForced { get; }
 
         internal CrossReferenceTable(
-            IReadOnlyList<CrossReferenceTablePart> parts,
+            CrossReferenceTablePart[] parts,
             IReadOnlyDictionary<IndirectReference, XrefLocation> objectOffsets, 
             TrailerDictionary trailer,
             bool isBruteForced)

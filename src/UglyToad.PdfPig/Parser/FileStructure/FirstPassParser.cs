@@ -242,7 +242,7 @@ internal class FirstPassResults
     /// <summary>
     /// All xref tables found by the parse operation.
     /// </summary>
-    public IReadOnlyList<CrossReferenceTablePart> Parts { get; }
+    public CrossReferenceTablePart[] Parts { get; }
 
     public IReadOnlyList<PdfRevision> Revisions { get; }
 
@@ -262,7 +262,7 @@ internal class FirstPassResults
     public DictionaryToken? Trailer { get; }
 
     public FirstPassResults(
-        IReadOnlyList<CrossReferenceTablePart> parts,
+        CrossReferenceTablePart[] parts,
         IReadOnlyList<PdfRevision> revisions,
         IReadOnlyDictionary<IndirectReference, XrefLocation>? bruteForceOffsets,
         IReadOnlyDictionary<IndirectReference, XrefLocation> xrefOffsets,
