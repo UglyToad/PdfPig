@@ -24,12 +24,11 @@ namespace UglyToad.PdfPig
         /// <summary>Whether any child passes the rules, including an edge to a previously visited node.</summary>
         public bool HasChildren { get; private set; }
 
-        internal PdfTreeNode(Structure structure, PdfTreeRules rules, IToken token)
+        internal PdfTreeNode(Structure structure, PdfTreeRules rules, DictionaryToken dictionary, IndirectReference? reference)
         {
             this.structure = structure;
             this.rules = rules;
-            Dictionary = DirectObjectFinder.Resolve(token, structure.TokenScanner, out var reference) as DictionaryToken
-                ?? throw new PdfDocumentFormatException("Expected a dictionary as a tree node.");
+            Dictionary = dictionary;
             Reference = reference;
         }
 
@@ -138,7 +137,8 @@ namespace UglyToad.PdfPig
                 }
 
                 var node = pending.Dequeue();
-                var children = node.GetChildArray(out var arrayReference);
+                var key = rules.GetChildrenKey(node.Dictionary);
+                var children = node.GetChildArray(key, out var arrayReference);
                 if (children is null)
                 {
                     node.HasChildren = false;
@@ -147,7 +147,8 @@ namespace UglyToad.PdfPig
                 }
 
                 // Without a parent-dependent filter, a shared array has the same children at every edge.
-                var cacheArray = rules.IsChild is null && arrayReference.HasValue;
+                var deferParentedFields = rules.DeferParentedFields && NameToken.Fields.Equals(key);
+                var cacheArray = !deferParentedFields && rules.IsChild is null && arrayReference.HasValue;
                 if (cacheArray && expandedArrays.TryGetValue(arrayReference.GetValueOrDefault(), out var hasChildren))
                 {
                     node.HasChildren = hasChildren;
@@ -156,8 +157,6 @@ namespace UglyToad.PdfPig
                 }
 
                 var any = false;
-                var deferParentedFields = ReferenceEquals(rules, PdfTreeRules.AcroForm) &&
-                    node.Dictionary.ContainsKey(NameToken.Fields);
                 foreach (var child in node.GetChildren(children, arrayReference))
                 {
                     any = true;
@@ -198,9 +197,8 @@ namespace UglyToad.PdfPig
             }
         }
 
-        private ArrayToken? GetChildArray(out IndirectReference? arrayReference)
+        private ArrayToken? GetChildArray(NameToken? key, out IndirectReference? arrayReference)
         {
-            var key = rules.GetChildrenKey(Dictionary);
             if (key is null || !Dictionary.TryGet(key, out var raw))
             {
                 arrayReference = null;

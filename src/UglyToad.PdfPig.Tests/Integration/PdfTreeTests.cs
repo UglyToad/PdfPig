@@ -68,13 +68,16 @@ namespace UglyToad.PdfPig.Tests.Integration
             }
         }
 
-        [Fact]
-        public void VisitsInlineChildrenOfSharedArraysOnce()
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void VisitsInlineChildrenOfSharedArraysOnce(bool useFilter)
         {
+            var rules = useFilter ? new PdfTreeRules(_ => NameToken.Kids, [NameToken.V], (_, _, _, _) => true) : Rules;
             using var document = OpenTree("<< /Kids [5 0 R 6 0 R] >>",
                 "<< /Kids 7 0 R /V (first) >>", "<< /Kids 7 0 R /V (second) >>",
                 "[<< /T (inline) >>]");
-            var nodes = document.Structure.EnumerateTree(Root, Rules).ToArray();
+            var nodes = document.Structure.EnumerateTree(Root, rules).ToArray();
 
             Assert.Equal(new long?[] { 4, 5, 6, null }, nodes.Select(n => n.Reference?.ObjectNumber));
             Assert.True(nodes[1].HasChildren);
@@ -138,16 +141,34 @@ namespace UglyToad.PdfPig.Tests.Integration
             Assert.True(leaf.TryGetValue(NameToken.V, out var value));
             Assert.Equal(4, value.Source.Reference?.ObjectNumber);
             Assert.Null(value.Reference);
+            Assert.True(leaf.TryGetValue(NameToken.V, out var cached));
+            Assert.Same(value.Source, cached.Source);
+            Assert.Same(value.Token, cached.Token);
         }
 
-        [Fact]
-        public void AcroFormVisitsDuplicatedFieldsUnderTheirParentAndStillVisitsOrphans()
+        [Theory]
+        [InlineData("null")]
+        [InlineData("99 0 R")]
+        public void NullAndUndefinedRootsYieldNoNodes(string root)
         {
+            using var document = OpenTree(root);
+            Assert.Empty(document.Structure.EnumerateTree(Root, Rules));
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void DefersDuplicatedFieldsUntilAfterTheirParentAndStillVisitsOrphans(bool useCustomRules)
+        {
+            var rules = useCustomRules
+                ? new PdfTreeRules(d => d.ContainsKey(NameToken.Fields) ? NameToken.Fields : NameToken.Kids,
+                    [NameToken.Ft, NameToken.Opt], deferParentedFields: true)
+                : PdfTreeRules.AcroForm;
             using var document = OpenTree("<< /Fields [6 0 R 7 0 R 5 0 R] >>",
                 "<< /FT /Btn /Opt [(export)] /Kids [6 0 R] >>",
                 "<< /Parent 5 0 R /T (child) >>",
                 "<< /Parent 99 0 R /T (orphan) >>");
-            var nodes = document.Structure.EnumerateTree(Root, PdfTreeRules.AcroForm).ToArray();
+            var nodes = document.Structure.EnumerateTree(Root, rules).ToArray();
 
             Assert.Equal(new long?[] { 4, 5, 6, 7 }, nodes.Select(n => n.Reference?.ObjectNumber));
             Assert.True(nodes[2].TryGetValue(NameToken.Ft, out var type));

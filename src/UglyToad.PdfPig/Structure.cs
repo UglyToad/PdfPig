@@ -7,6 +7,7 @@
     using CrossReference;
     using Filters;
     using System.Linq;
+    using Parser.Parts;
     using Tokenization.Scanner;
     using Tokens;
 
@@ -73,8 +74,9 @@
         /// <summary>
         /// Enumerates a dictionary, dictionary object or reference to one, including the root, in breadth-first order.
         /// Children retain array order. Shared indirect nodes and inline entries of shared indirect arrays use the
-        /// first accepted path. AcroForm root entries with a Parent entry are deferred until after the ordinary
-        /// breadth-first traversal. Inheritance starts at the supplied root. To retain the
+        /// first accepted path. Rules with deferParentedFields enabled (including AcroForm) defer Fields entries
+        /// with a Parent entry until after the ordinary traversal. A PDF null or undefined root yields no nodes.
+        /// Inheritance starts at the supplied root. To retain the
         /// context of a previously visited node, use <see cref="PdfTreeNode.EnumerateSubtree"/>.
         /// Enumerate and read values while the document is open.
         /// </summary>
@@ -89,7 +91,13 @@
                 throw new ArgumentNullException(nameof(rules));
             }
 
-            return new PdfTreeNode(this, rules, root).EnumerateSubtree();
+            var resolved = DirectObjectFinder.Resolve(root, TokenScanner, out var reference);
+            return resolved switch
+            {
+                NullToken => Array.Empty<PdfTreeNode>(),
+                DictionaryToken dictionary => new PdfTreeNode(this, rules, dictionary, reference).EnumerateSubtree(),
+                _ => throw new PdfDocumentFormatException("Expected a dictionary as a tree node.")
+            };
         }
 
         /// <summary>

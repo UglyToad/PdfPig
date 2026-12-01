@@ -28,22 +28,26 @@ namespace UglyToad.PdfPig
         public static PdfTreeRules AcroForm { get; } = new PdfTreeRules(
             dictionary => dictionary.ContainsKey(NameToken.Fields) ? NameToken.Fields : NameToken.Kids,
             [NameToken.Ft, NameToken.Ff, NameToken.V, NameToken.Dv, NameToken.Da, NameToken.Q, NameToken.MaxLen, NameToken.Opt],
-            IsFormField);
+            IsFormField, deferParentedFields: true);
 
         private readonly HashSet<NameToken> inheritableKeys;
 
         internal Func<DictionaryToken, NameToken?> GetChildrenKey { get; }
         internal ChildFilter? IsChild { get; }
+        internal bool DeferParentedFields { get; }
 
         /// <param name="getChildrenKey">Selects the child array key from the original node dictionary, or null for a leaf.</param>
         /// <param name="inheritableKeys">Entries for which a missing value is looked up in the nearest ancestor.</param>
         /// <param name="isChild">Optional filter applied to each child before it is visited.</param>
+        /// <param name="deferParentedFields">Visit entries in a Fields array that declare Parent after the ordinary
+        /// traversal, so duplicate entries can inherit through their parent. Enabled by the AcroForm rules.</param>
         public PdfTreeRules(Func<DictionaryToken, NameToken?> getChildrenKey,
-            IEnumerable<NameToken>? inheritableKeys = null, ChildFilter? isChild = null)
+            IEnumerable<NameToken>? inheritableKeys = null, ChildFilter? isChild = null, bool deferParentedFields = false)
         {
             GetChildrenKey = getChildrenKey ?? throw new ArgumentNullException(nameof(getChildrenKey));
             this.inheritableKeys = inheritableKeys is null ? [] : new HashSet<NameToken>(inheritableKeys);
             IsChild = isChild;
+            DeferParentedFields = deferParentedFields;
         }
 
         internal bool IsInheritable(NameToken key) => inheritableKeys.Contains(key);
