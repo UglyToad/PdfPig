@@ -238,7 +238,8 @@ namespace UglyToad.PdfPig.Tokenization
                 bytes.Seek(startAt);
             }
 
-            // Preserve the lenient tokenizer's look-ahead for a key or dictionary closing delimiter.
+            // PDFBox's recovery rule looks ahead three bytes after ')'. It accepts CR followed by
+            // '/', CRLF followed by '/', or CR with '>' in either of the next two positions.
             return amountRead == 3 && nextThreeBytes[0] == '\r' &&
                 (nextThreeBytes[1] is (byte)'/' or (byte)'>' || nextThreeBytes[2] == '>' ||
                  (nextThreeBytes[1] == '\n' && nextThreeBytes[2] == '/'));
