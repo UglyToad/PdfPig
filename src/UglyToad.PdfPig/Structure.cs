@@ -6,8 +6,8 @@
     using Core;
     using CrossReference;
     using Filters;
-    using System.Linq;
     using Parser.Parts;
+    using System.Linq;
     using Tokenization.Scanner;
     using Tokens;
 
