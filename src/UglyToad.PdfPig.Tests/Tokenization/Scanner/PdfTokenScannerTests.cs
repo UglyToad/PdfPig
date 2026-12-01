@@ -914,6 +914,21 @@ endobj".Replace("\r\n", "\n").Replace("\n", "\r\n");
             Assert.NotSame(first, second);
         }
 
+        [Fact]
+        public void GetKeepsXrefTableOffsetsAfterSearchForMissingObject()
+        {
+            // The search for object 3, which has no cross-reference entry, also finds the text of object 1 in the stream of object 2.
+            const string data = "1 0 obj (old) endobj";
+            var input = $"1 0 obj\n(current)\nendobj\n2 0 obj\n<< /Length {data.Length} >>\nstream\n{data}\nendstream\nendobj\n3 0 obj\n(found)\nendobj\n";
+            using var scanner = GetScannerWithRealLocationProvider(
+                input,
+                (new IndirectReference(1, 0), 0),
+                (new IndirectReference(2, 0), input.IndexOf("2 0 obj", StringComparison.Ordinal)));
+
+            Assert.Equal("found", Assert.IsType<StringToken>(scanner.Get(new IndirectReference(3, 0))?.Data).Data);
+            Assert.Equal("current", Assert.IsType<StringToken>(scanner.Get(new IndirectReference(1, 0))?.Data).Data);
+        }
+
         [Theory]
         [InlineData("3 0 obj", 3, 0)]
         [InlineData("123 17 obj", 123, 17)]
