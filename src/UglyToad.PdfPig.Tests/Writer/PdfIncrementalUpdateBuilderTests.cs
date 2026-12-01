@@ -2,6 +2,7 @@ namespace UglyToad.PdfPig.Tests.Writer
 {
     using System.Text;
     using Content;
+    using Dla;
     using Integration;
     using PdfPig.Core;
     using PdfPig.CrossReference;
@@ -557,6 +558,191 @@ namespace UglyToad.PdfPig.Tests.Writer
             Assert.True(builder.RemoveEmbeddedFile("a.txt"));
 
             Assert.Throws<NotSupportedException>(() => builder.Build());
+        }
+
+        [Theory]
+        [InlineData("<< /Type /Sig /Reference [<< /Type /SigRef /TransformMethod /DocMDP /TransformParams << /Type /TransformParams /P 1 /V /1.2 >> >>] >>")]
+        [InlineData("<< /Type /Sig /Reference [<< /TransformMethod /DocMDP /TransformParams << /P 2 >> >>] >>")]
+        [InlineData("<< /Type /Sig /Reference [<< /TransformMethod /DocMDP /TransformParams << /P 3 >> >>] >>")]
+        [InlineData("<< /Type /Sig /Reference [<< /TransformMethod /DocMDP /TransformParams << /V /1.2 >> >>] >>")]
+        [InlineData("<< /Type /Sig /Reference [<< /TransformMethod /DocMDP >>] >>")]
+        [InlineData("<< /Type /Sig >>")]
+        public void EmbeddedFilesAreNotSupportedForCertifiedDocuments(string signature)
+        {
+            // No value of P permits adding document-level embedded files (ISO 32000-1, Table 254), so the entries of the signature are
+            // not read, and one without P, transform parameters or reference counts as a certification too.
+            var original = CreateDocument(
+                "<< /Type /Catalog /Pages 2 0 R /Perms << /DocMDP 4 0 R >> >>",
+                Pages,
+                Page,
+                signature);
+
+            using var document = PdfDocument.Open(original);
+            var builder = new PdfIncrementalUpdateBuilder(document);
+            builder.AddEmbeddedFile("hello.txt", "Hello"u8.ToArray());
+
+            using var output = new MemoryStream();
+            Assert.Throws<NotSupportedException>(() => builder.Build(output));
+            Assert.Equal(0, output.Length);
+        }
+
+        [Fact]
+        public void RemovingEmbeddedFilesIsNotSupportedForCertifiedDocuments()
+        {
+            var original = CreateDocument(
+                "<< /Type /Catalog /Pages 2 0 R /Perms << /DocMDP 6 0 R >> /Names << /EmbeddedFiles << /Names [(a.txt) 4 0 R] >> >> >>",
+                Pages,
+                Page,
+                FileSpecification,
+                EmbeddedFile,
+                "<< /Type /Sig /Reference [<< /Type /SigRef /TransformMethod /DocMDP /TransformParams << /P 3 >> >>] >>");
+
+            using var document = PdfDocument.Open(original);
+            var builder = new PdfIncrementalUpdateBuilder(document);
+            Assert.True(builder.RemoveEmbeddedFile("a.txt"));
+
+            Assert.Throws<NotSupportedException>(() => builder.Build());
+        }
+
+        [Fact]
+        public void CertificationIsReadThroughIndirectObjects()
+        {
+            var original = CreateDocument(
+                "<< /Type /Catalog /Pages 2 0 R /Perms 4 0 R >>",
+                Pages,
+                Page,
+                "<< /DocMDP 5 0 R >>",
+                "<< /Type /Sig /Reference [<< /TransformMethod /DocMDP /TransformParams << /P 2 >> >>] >>");
+
+            using var document = PdfDocument.Open(original);
+            var builder = new PdfIncrementalUpdateBuilder(document);
+            builder.AddEmbeddedFile("hello.txt", "Hello"u8.ToArray());
+
+            Assert.Throws<NotSupportedException>(() => builder.Build());
+        }
+
+        [Fact]
+        public void CertificationIsReadFromTheCatalogBeforeTheUpdate()
+        {
+            var original = CreateDocument(
+                "<< /Type /Catalog /Pages 2 0 R /Perms << /DocMDP 4 0 R >> >>",
+                Pages,
+                Page,
+                "<< /Type /Sig /Reference [<< /TransformMethod /DocMDP /TransformParams << /P 2 >> >>] >>");
+
+            using var document = PdfDocument.Open(original);
+            var builder = new PdfIncrementalUpdateBuilder(document);
+            builder.ReplaceObject(document.Structure.Trailer.Root, document.Structure.Catalog.CatalogDictionary.Without(NameToken.Perms));
+            builder.AddEmbeddedFile("hello.txt", "Hello"u8.ToArray());
+
+            Assert.Throws<NotSupportedException>(() => builder.Build());
+        }
+
+        [Theory]
+        // An approval signature.
+        [InlineData(
+            "<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [5 0 R] /SigFlags 3 >> >>",
+            "<< /Type /Sig /Filter /Adobe.PPKLite /SubFilter /adbe.pkcs7.detached >>",
+            "<< /FT /Sig /T (Signature) /V 4 0 R /Subtype /Widget /Rect [0 0 0 0] /P 3 0 R >>")]
+        // Usage rights.
+        [InlineData(
+            "<< /Type /Catalog /Pages 2 0 R /Perms << /UR3 4 0 R >> >>",
+            "<< /Type /Sig /Reference [<< /TransformMethod /UR3 /TransformParams << /EF [/Create] >> >>] >>",
+            "null")]
+        // A certification that only an old catalog, no longer the root, refers to.
+        [InlineData(
+            "<< /Type /Catalog /Pages 2 0 R >>",
+            "<< /Type /Sig /Reference [<< /TransformMethod /DocMDP /TransformParams << /P 1 >> >>] >>",
+            "<< /Type /Catalog /Pages 2 0 R /Perms << /DocMDP 4 0 R >> >>")]
+        // Permissions that cannot be read.
+        [InlineData("<< /Type /Catalog /Pages 2 0 R /Perms 4 0 R >>", "[/DocMDP 5 0 R]", "null")]
+        [InlineData("<< /Type /Catalog /Pages 2 0 R /Perms << /DocMDP 4 0 R >> >>", "[5 0 R]", "<< /Type /Sig /Reference [<< /TransformMethod /DocMDP /TransformParams << /P 1 >> >>] >>")]
+        [InlineData("<< /Type /Catalog /Pages 2 0 R /Perms << /DocMDP 9 0 R >> >>", "null", "null")]
+        [InlineData("<< /Type /Catalog /Pages 2 0 R /Perms 4 0 R >>", "4 0 R", "null")]
+        public void EmbeddedFilesAreSupportedForDocumentsWithoutCertification(string catalog, string object4, string object5)
+        {
+            var original = CreateDocument(catalog, Pages, Page, object4, object5);
+
+            using var document = PdfDocument.Open(original);
+            var builder = new PdfIncrementalUpdateBuilder(document);
+            builder.AddEmbeddedFile("hello.txt", "Hello"u8.ToArray());
+
+            using var updatedDocument = PdfDocument.Open(builder.Build(), ParsingOptions.LenientParsingOff);
+            Assert.True(updatedDocument.Advanced.TryGetEmbeddedFiles(out var files));
+            Assert.Equal("hello.txt", Assert.Single(files).Name);
+        }
+
+        [Fact]
+        public void MissingObjectInThePermissionsIsNotLookedUp()
+        {
+            // Looking up the missing object 9 would make the scanner search the file, and then take the text in the stream of
+            // object 8 for object 7, the associated files.
+            var original = CreateDocument(
+                "<< /Type /Catalog /Pages 2 0 R /Metadata 6 0 R /AF 7 0 R /Names << /EmbeddedFiles << /Names [(a.txt) 4 0 R] >> >> /Perms << /DocMDP 9 0 R >> >>",
+                Pages,
+                Page,
+                "<< /Type /Filespec /F (a.txt) /UF (a.txt) /AFRelationship /Data /EF << /F 5 0 R >> >>",
+                EmbeddedFile,
+                Metadata("<pdfaid:part>3</pdfaid:part><pdfaid:conformance>B</pdfaid:conformance>"),
+                "[4 0 R]",
+                "<< /Length 17 >>\nstream\n7 0 obj [] endobj\nendstream");
+
+            using var document = PdfDocument.Open(original);
+            var builder = new PdfIncrementalUpdateBuilder(document);
+            builder.AddEmbeddedFile("b.txt", "Hello"u8.ToArray());
+
+            using var updatedDocument = PdfDocument.Open(builder.Build(), ParsingOptions.LenientParsingOff);
+            var added = Assert.IsType<IndirectReferenceToken>(GetEmbeddedFilesNameTree(updatedDocument)[3]);
+            var associatedFiles = Assert.IsType<ArrayToken>(updatedDocument.Structure.GetObject(new IndirectReference(7, 0)).Data);
+            Assert.Equal(new IToken[] { new IndirectReferenceToken(new IndirectReference(4, 0)), added }, associatedFiles.Data);
+        }
+
+        [Fact]
+        public void CanFillFormFieldOfCertifiedDocument()
+        {
+            // Filling in a form is one of the changes that P 2 permits.
+            var original = CreateDocument(
+                "<< /Type /Catalog /Pages 2 0 R /Perms << /DocMDP 4 0 R >> /AcroForm << /Fields [5 0 R] >> >>",
+                Pages,
+                Page,
+                "<< /Type /Sig /Reference [<< /TransformMethod /DocMDP /TransformParams << /P 2 >> >>] >>",
+                "<< /FT /Tx /T (Name) >>");
+
+            using var document = PdfDocument.Open(original);
+            var field = new IndirectReference(5, 0);
+            var builder = new PdfIncrementalUpdateBuilder(document);
+            var fieldDictionary = Assert.IsType<DictionaryToken>(document.Structure.GetObject(field).Data);
+            builder.ReplaceObject(field, fieldDictionary.With(NameToken.V, new StringToken("Filled")));
+
+            using var updatedDocument = PdfDocument.Open(builder.Build(), ParsingOptions.LenientParsingOff);
+            var filled = Assert.IsType<DictionaryToken>(updatedDocument.Structure.GetObject(field).Data);
+            Assert.Equal("Filled", Assert.IsType<StringToken>(filled.Data[NameToken.V.Data]).Data);
+        }
+
+        [Fact]
+        public void CannotAddEmbeddedFileToCertifiedDocument()
+        {
+            // Certified with P 1.
+            using var document = PdfDocument.Open(DlaHelper.GetDocumentPath("caly-issues-58-2.pdf"));
+            var builder = new PdfIncrementalUpdateBuilder(document);
+            builder.AddEmbeddedFile("hello.txt", "Hello"u8.ToArray());
+
+            using var output = new MemoryStream();
+            Assert.Throws<NotSupportedException>(() => builder.Build(output));
+            Assert.Equal(0, output.Length);
+        }
+
+        [Fact]
+        public void CanAddEmbeddedFileToDocumentWithAnOldCertification()
+        {
+            // An old catalog and certification signature remain in the file, the root is a catalog without permissions.
+            using var document = PdfDocument.Open(IntegrationHelpers.GetDocumentPath("issue_671.pdf"));
+            var builder = new PdfIncrementalUpdateBuilder(document);
+            builder.AddEmbeddedFile("hello.txt", "Hello"u8.ToArray());
+
+            using var updatedDocument = PdfDocument.Open(builder.Build());
+            Assert.True(updatedDocument.Advanced.TryGetEmbeddedFiles(out var files));
+            Assert.Equal("hello.txt", Assert.Single(files).Name);
         }
 
         [Theory]
