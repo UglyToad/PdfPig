@@ -160,10 +160,8 @@ internal static class RevisionParser
             }
             else if (c == '%')
             {
-                var eofMarker = "%%EOF"u8;
-                var couldBeEof = upperBound - bytes.CurrentOffset > eofMarker.Length;
                 bytes.MoveNext();
-                if (couldBeEof && ReadHelper.IsString(bytes, eofMarker))
+                if (ReadHelper.IsString(bytes, "%%EOF"u8))
                 {
                     return false;
                 }

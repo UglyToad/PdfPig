@@ -194,14 +194,19 @@ public class DocumentRevisionTests
         Assert.Equal(eofEnd + eolLength, revision.EndOffset);
     }
 
-    [Fact]
-    public void AnUpdateStartingWithLfCanExtendThePreviousRevisionsCrLineEnding()
+    [Theory]
+    [InlineData("")]
+    [InlineData("\r")]
+    public void AnUpdateStartingWithLfCanContributeToThePreviousRevisionsLineEnding(string suffix)
     {
-        var original = File.ReadAllBytes(IntegrationHelpers.GetDocumentPath("data.pdf"));
-        Assert.Equal((byte)'\n', original[original.Length - 1]);
-        original[original.Length - 1] = (byte)'\r';
+        var bytes = File.ReadAllBytes(IntegrationHelpers.GetDocumentPath("data.pdf"));
+        var eofEnd = bytes.Length - 1;
+        Assert.Equal((byte)'\n', bytes[eofEnd]);
+        var original = bytes.Take(eofEnd).Concat(System.Text.Encoding.ASCII.GetBytes(suffix)).ToArray();
         using var document = PdfDocument.Open(original);
-        Assert.Equal(original.Length, Assert.Single(document.Structure.Revisions).EndOffset);
+        var revision = Assert.Single(document.Structure.Revisions);
+        Assert.Equal(eofEnd, revision.EofEndOffset);
+        Assert.Equal(original.Length, revision.EndOffset);
 
         var builder = new PdfIncrementalUpdateBuilder(document);
         builder.AddObject(new StringToken("Added in the second revision"));
@@ -212,7 +217,7 @@ public class DocumentRevisionTests
         Assert.Collection(reopened.Structure.Revisions,
             first =>
             {
-                Assert.Equal(original.Length - 1, first.EofEndOffset);
+                Assert.Equal(eofEnd, first.EofEndOffset);
                 Assert.Equal(original.Length + 1, first.EndOffset);
             },
             last => Assert.Equal(updated.Length, last.EndOffset));
