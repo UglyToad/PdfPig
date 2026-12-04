@@ -71,6 +71,42 @@
         }
 
         [Fact]
+        public void StreamReadFillsBufferWhenStreamReturnsShortReads()
+        {
+            var bytes = OtherEncodings.StringAsLatin1Bytes("endstream and then <</go[]>>");
+
+            using (var stream = new StreamInputBytes(new ShortReadStream(new MemoryStream(bytes), 3)))
+            {
+                var buffer = new byte[bytes.Length];
+
+                var result = stream.Read(buffer);
+
+                Assert.Equal(bytes.Length, result);
+                Assert.Equal(bytes, buffer);
+                Assert.True(stream.IsAtEnd());
+            }
+        }
+
+        [Fact]
+        public void StreamReadPastEndWithShortReadsReturnsRemainingBytes()
+        {
+            var bytes = OtherEncodings.StringAsLatin1Bytes("123456789");
+
+            using (var stream = new StreamInputBytes(new ShortReadStream(new MemoryStream(bytes), 2)))
+            {
+                stream.Seek(5);
+
+                var buffer = new byte[10];
+
+                var result = stream.Read(buffer);
+
+                Assert.Equal(4, result);
+                Assert.Equal("6789", OtherEncodings.BytesAsLatin1String(buffer.AsSpan(0, result).ToArray()));
+                Assert.True(stream.IsAtEnd());
+            }
+        }
+
+        [Fact]
         public void ReadFromBeginningIsCorrect()
         {
             var bytes = StringToBytes("endstream and then <</go[]>>");

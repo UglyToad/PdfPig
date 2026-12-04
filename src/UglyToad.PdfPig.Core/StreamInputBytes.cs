@@ -126,7 +126,21 @@
                 return Read(buffer.Slice(1)) + 1;
             }
 
-            int read = stream.Read(buffer);
+            // Stream.Read may return fewer bytes than requested before the end of the stream (network and
+            // buffered streams do at their buffer boundaries), so keep reading until the buffer is full or the
+            // stream ends, as IInputBytes.Read promises.
+            int read = 0;
+            while (read < buffer.Length)
+            {
+                int count = stream.Read(buffer.Slice(read));
+                if (count == 0)
+                {
+                    break;
+                }
+
+                read += count;
+            }
+
             if (read > 0)
             {
                 CurrentByte = buffer[read - 1];
