@@ -256,6 +256,22 @@
             Assert.False(stream.MoveNext());
         }
 
+        [Fact]
+        public void ReadOneByteAfterPeekSetsCurrentByte()
+        {
+            var stream = StringToStream("ab");
+
+            Assert.True(stream.MoveNext());
+            Assert.Equal((byte)'b', stream.Peek());
+
+            var buffer = new byte[1];
+
+            Assert.Equal(1, stream.Read(buffer));
+            Assert.Equal((byte)'b', buffer[0]);
+            Assert.Equal((byte)'b', stream.CurrentByte);
+            Assert.True(stream.IsAtEnd());
+        }
+
         private static MemoryInputBytes StringToBytes(string str) => new MemoryInputBytes(OtherEncodings.StringAsLatin1Bytes(str));
         private static StreamInputBytes StringToStream(string str) => new StreamInputBytes(new MemoryStream(OtherEncodings.StringAsLatin1Bytes(str)));
     }

@@ -118,18 +118,18 @@
             {
                 return 0;
             }
-            else if (peekByte.HasValue)
+
+            int read = 0;
+            if (peekByte.HasValue)
             {
                 buffer[0] = peekByte.Value;
                 peekByte = null;
-
-                return Read(buffer.Slice(1)) + 1;
+                read = 1;
             }
 
             // Stream.Read may return fewer bytes than requested before the end of the stream (network and
             // buffered streams do at their buffer boundaries), so keep reading until the buffer is full or the
             // stream ends, as IInputBytes.Read promises.
-            int read = 0;
             while (read < buffer.Length)
             {
                 int count = stream.Read(buffer.Slice(read));
