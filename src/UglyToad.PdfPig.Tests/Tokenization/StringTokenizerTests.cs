@@ -29,6 +29,18 @@
         }
 
         [Theory]
+        [InlineData("\r> ")]
+        [InlineData("\rx>")]
+        public void RecoversStringBeforeDictionaryEndWithoutConsumingTheDelimiter(string suffix)
+        {
+            var input = StringBytesTestConverter.Convert("(outer(inner)" + suffix);
+
+            Assert.True(tokenizer.TryTokenize(input.First, input.Bytes, out var token));
+            Assert.Equal("outer(inner)", AssertStringToken(token).Data);
+            Assert.Equal((byte)'\r', input.Bytes.Peek());
+        }
+
+        [Theory]
         [InlineData(32)]
         [InlineData(48)]
         public void PreservesBinaryStringBytesIncludingCarriageReturns(int length)

@@ -71,6 +71,42 @@
         }
 
         [Fact]
+        public void StreamReadFillsBufferWhenStreamReturnsShortReads()
+        {
+            var bytes = OtherEncodings.StringAsLatin1Bytes("endstream and then <</go[]>>");
+
+            using (var stream = new StreamInputBytes(new ShortReadStream(new MemoryStream(bytes), 3)))
+            {
+                var buffer = new byte[bytes.Length];
+
+                var result = stream.Read(buffer);
+
+                Assert.Equal(bytes.Length, result);
+                Assert.Equal(bytes, buffer);
+                Assert.True(stream.IsAtEnd());
+            }
+        }
+
+        [Fact]
+        public void StreamReadPastEndWithShortReadsReturnsRemainingBytes()
+        {
+            var bytes = OtherEncodings.StringAsLatin1Bytes("123456789");
+
+            using (var stream = new StreamInputBytes(new ShortReadStream(new MemoryStream(bytes), 2)))
+            {
+                stream.Seek(5);
+
+                var buffer = new byte[10];
+
+                var result = stream.Read(buffer);
+
+                Assert.Equal(4, result);
+                Assert.Equal("6789", OtherEncodings.BytesAsLatin1String(buffer.AsSpan(0, result).ToArray()));
+                Assert.True(stream.IsAtEnd());
+            }
+        }
+
+        [Fact]
         public void ReadFromBeginningIsCorrect()
         {
             var bytes = StringToBytes("endstream and then <</go[]>>");
@@ -218,6 +254,22 @@
             Assert.Equal((byte)'m', stream.CurrentByte);
             Assert.True(stream.IsAtEnd());
             Assert.False(stream.MoveNext());
+        }
+
+        [Fact]
+        public void ReadOneByteAfterPeekSetsCurrentByte()
+        {
+            var stream = StringToStream("ab");
+
+            Assert.True(stream.MoveNext());
+            Assert.Equal((byte)'b', stream.Peek());
+
+            var buffer = new byte[1];
+
+            Assert.Equal(1, stream.Read(buffer));
+            Assert.Equal((byte)'b', buffer[0]);
+            Assert.Equal((byte)'b', stream.CurrentByte);
+            Assert.True(stream.IsAtEnd());
         }
 
         private static MemoryInputBytes StringToBytes(string str) => new MemoryInputBytes(OtherEncodings.StringAsLatin1Bytes(str));

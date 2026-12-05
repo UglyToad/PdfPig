@@ -105,7 +105,7 @@
             Information = information ?? throw new ArgumentNullException(nameof(information));
             pages = catalog.Pages;
             namedDestinations = catalog.NamedDestinations;
-            Structure = new Structure(catalog, pdfScanner, filterProvider, trailer, crossReferenceTable, revisions);
+            Structure = new Structure(catalog, pdfScanner, filterProvider, trailer, crossReferenceTable, inputBytes, revisions);
             Advanced = new AdvancedPdfDocumentAccess(pdfScanner, filterProvider, catalog);
             documentForm = new Lazy<AcroForm>(() => acroFormFactory.GetAcroForm(catalog)!);
         }
