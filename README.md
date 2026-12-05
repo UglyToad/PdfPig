@@ -417,6 +417,8 @@ byte[] resultFileBytes = builder.Build();
 
 A file with a name that the document already has must be removed first with `RemoveEmbeddedFile`. Its bytes stay in the original part of the file, which an incremental update does not change. The PDF/A standard of the document is taken from its XMP metadata.
 
+`Build` throws a `NotSupportedException` if embedded files are added to or removed from a certified document whose permissions dictionary refers to the certification signature, as the signature permits no such change.
+
 ### Merging
 
 You can merge 2 or more existing PDF files using the `PdfMerger` class:

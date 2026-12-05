@@ -2,6 +2,7 @@ namespace UglyToad.PdfPig.Writer
 {
     using System;
     using System.Collections.Generic;
+    using System.Diagnostics.CodeAnalysis;
     using System.Globalization;
     using System.IO;
     using System.Linq;
@@ -10,6 +11,7 @@ namespace UglyToad.PdfPig.Writer
     using Core;
     using CrossReference;
     using Graphics.Operations;
+    using Parser.Parts;
     using Tokens;
     using Xmp;
 
@@ -98,6 +100,7 @@ namespace UglyToad.PdfPig.Writer
         /// <summary>
         /// Adds a file to the document as an embedded file, which readers show as an attachment of the document.
         /// Of the PDF/A standards embedded files can only be added to PDF/A-3 documents, for the others <see cref="Build()"/> throws a <see cref="NotSupportedException"/>.
+        /// <see cref="Build()"/> also throws if the permissions dictionary of the document refers to a certification signature, which permits no embedded files to be added.
         /// </summary>
         /// <param name="name">The name of the file, which no other embedded file of the document may have.</param>
         /// <param name="bytes">The bytes of the file.</param>
@@ -110,6 +113,7 @@ namespace UglyToad.PdfPig.Writer
         /// <summary>
         /// Adds a file to the document as an embedded file, which readers show as an attachment of the document.
         /// Of the PDF/A standards embedded files can only be added to PDF/A-3 documents, for the others <see cref="Build()"/> throws a <see cref="NotSupportedException"/>.
+        /// <see cref="Build()"/> also throws if the permissions dictionary of the document refers to a certification signature, which permits no embedded files to be added.
         /// </summary>
         /// <param name="name">The name of the file, which no other embedded file of the document may have.</param>
         /// <param name="bytes">The bytes of the file.</param>
@@ -139,6 +143,7 @@ namespace UglyToad.PdfPig.Writer
         /// file stay in the original document, which an incremental update leaves unchanged.
         /// A file can be replaced by removing it and adding the new file with the same name.
         /// Of the PDF/A standards embedded files can only be removed from PDF/A-3 documents, for the others <see cref="Build()"/> throws a <see cref="NotSupportedException"/>.
+        /// <see cref="Build()"/> also throws if the permissions dictionary of the document refers to a certification signature, which permits no embedded files to be removed.
         /// </summary>
         /// <param name="name">The name of the file.</param>
         /// <returns><see langword="true"/> if the document or this update had an embedded file with the name, otherwise <see langword="false"/>.</returns>
@@ -170,7 +175,8 @@ namespace UglyToad.PdfPig.Writer
         /// Builds the updated document.
         /// </summary>
         /// <returns>The bytes of the original document followed by the update.</returns>
-        /// <exception cref="NotSupportedException">The update adds or removes embedded files of a PDF/A document other than PDF/A-3.</exception>
+        /// <exception cref="NotSupportedException">The update adds or removes embedded files of a document whose permissions dictionary refers to a
+        /// certification signature, or of a PDF/A document other than PDF/A-3.</exception>
         public byte[] Build()
         {
             using var output = new MemoryStream();
@@ -182,7 +188,8 @@ namespace UglyToad.PdfPig.Writer
         /// Writes the updated document, the bytes of the original document followed by the update, to the stream.
         /// </summary>
         /// <param name="output">The stream to write to.</param>
-        /// <exception cref="NotSupportedException">The update adds or removes embedded files of a PDF/A document other than PDF/A-3.</exception>
+        /// <exception cref="NotSupportedException">The update adds or removes embedded files of a document whose permissions dictionary refers to a
+        /// certification signature, or of a PDF/A document other than PDF/A-3.</exception>
         public void Build(Stream output)
         {
             if (output is null)
@@ -236,6 +243,13 @@ namespace UglyToad.PdfPig.Writer
 
         private Dictionary<IndirectReference, IToken> WithEmbeddedFiles()
         {
+            // A certification signature permits no document-level embedded files to be added or removed, whatever its P entry, and
+            // this has to be prevented if the permissions dictionary refers to it (ISO 32000-1, 12.8.2.2, Tables 254 and 258).
+            if (IsCertified())
+            {
+                throw new NotSupportedException("Embedded files are not supported for certified documents.");
+            }
+
             var result = new Dictionary<IndirectReference, IToken>(objects);
 
             var root = document.Structure.Trailer.Root;
@@ -489,6 +503,28 @@ namespace UglyToad.PdfPig.Writer
         {
             return token is DictionaryToken dictionary
                 && ((dictionary.TryGet(NameToken.Type, out NameToken type) && type.Equals(NameToken.Filespec)) || dictionary.ContainsKey(NameToken.Ef));
+        }
+
+        /// <summary>
+        /// Whether the catalog of the document, as it was before the update, refers to a certification signature in its permissions dictionary.
+        /// </summary>
+        private bool IsCertified()
+        {
+            return TryGetDictionary(document.Structure.Catalog.CatalogDictionary, NameToken.Perms, out var permissions)
+                && TryGetDictionary(permissions, NameToken.Docmdp, out _);
+        }
+
+        /// <summary>
+        /// Gets an entry that is a dictionary. If the entry is a reference to an object that the cross-reference table does not
+        /// contain, the object is not looked up: the scanner would search the whole file for it and could then return older versions
+        /// of other objects.
+        /// </summary>
+        private bool TryGetDictionary(DictionaryToken dictionary, NameToken name, [NotNullWhen(true)] out DictionaryToken? result)
+        {
+            result = null;
+            return dictionary.TryGet(name, out var token)
+                && (token is not IndirectReferenceToken reference || document.Structure.CrossReferenceTable.ObjectOffsets.ContainsKey(reference.Data))
+                && DirectObjectFinder.TryGet(token, document.Structure.TokenScanner, out result);
         }
 
         /// <summary>
