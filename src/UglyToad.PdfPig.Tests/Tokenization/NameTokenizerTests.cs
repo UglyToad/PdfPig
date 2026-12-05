@@ -36,6 +36,16 @@
         }
 
         [Fact]
+        public void StopsAtTheStartOfAComment()
+        {
+            var input = StringBytesTestConverter.Convert("/Name%comment");
+
+            Assert.True(tokenizer.TryTokenize(input.First, input.Bytes, out var token));
+            Assert.Equal("Name", AssertNameToken(token).Data);
+            Assert.Equal((byte)'%', input.Bytes.CurrentByte);
+        }
+
+        [Fact]
         public void ReadsName_NotAtForwardSlash_Throws()
         {
             const string s = " /Type";
@@ -100,6 +110,7 @@
         [InlineData("/paired#28#29parentheses", "paired()parentheses")]
         [InlineData("/The_Key_of_F#23_Minor", "The_Key_of_F#_Minor")]
         [InlineData("/A#42", "AB")]
+        [InlineData("/Name#25Suffix", "Name%Suffix")]
         public void ReadsHexNames(string s, string expected)
         {
             var input = StringBytesTestConverter.Convert(s);
