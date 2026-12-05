@@ -34,7 +34,8 @@
 
             // What it should do
             var numberOfArguments = (int)context.Stack.PopTop();
-            var otherSubroutineArguments = new List<double>(numberOfArguments);
+            // The count comes from the charstring, so it is not used as the capacity: popping an empty stack throws first.
+            var otherSubroutineArguments = new List<double>();
             for (int j = 0; j < numberOfArguments; j++)
             {
                 otherSubroutineArguments.Add(context.Stack.PopTop());

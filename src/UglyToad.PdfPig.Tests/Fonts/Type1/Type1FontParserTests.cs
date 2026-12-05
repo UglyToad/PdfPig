@@ -24,6 +24,28 @@
         }
 
         [Fact]
+        public void PfbSegmentLongerThanInputIsCutAtEndOfInput()
+        {
+            var bytes = GetFileBytes("Raleway-Black.pfb");
+            var expected = Type1FontParser.Parse(new MemoryInputBytes(bytes), 0, 0, new StackDepthGuard(256));
+
+            // The binary segment header follows the 6-byte ASCII segment header and the ASCII segment.
+            var binaryHeader = 6 + (bytes[2] | bytes[3] << 8 | bytes[4] << 16 | bytes[5] << 24);
+            Assert.Equal(0x80, bytes[binaryHeader]);
+            Assert.Equal(0x02, bytes[binaryHeader + 1]);
+
+            // Declare the binary segment as int.MaxValue bytes long.
+            bytes[binaryHeader + 2] = 0xFF;
+            bytes[binaryHeader + 3] = 0xFF;
+            bytes[binaryHeader + 4] = 0xFF;
+            bytes[binaryHeader + 5] = 0x7F;
+
+            var font = Type1FontParser.Parse(new MemoryInputBytes(bytes), 0, 0, new StackDepthGuard(256));
+
+            Assert.Equal(expected.CharStrings.CharStrings.Count, font.CharStrings.CharStrings.Count);
+        }
+
+        [Fact]
         public void CanReadCharStrings()
         {
             var bytes = GetFileBytes("CMBX10.pfa");
@@ -147,6 +169,18 @@
             Assert.Equal(60, box.Value.Right, 3);
             Assert.Equal(0, box.Value.Bottom, 3);
             Assert.Equal(100, box.Value.Top, 3);
+        }
+
+        [Theory]
+        [InlineData(int.MaxValue)]
+        [InlineData(-1)]
+        public void SubrsArrayLengthIsNotUsedToAllocate(int declaredLength)
+        {
+            var plain = $"dup /Private 1 dict dup begin\n/Subrs {declaredLength} array\nND\nend\n";
+
+            var (_, charStrings) = new Type1EncryptedPortionParser().Parse(Encrypt([0, 0, 0, 0, .. Encoding.ASCII.GetBytes(plain)], 55665), false);
+
+            Assert.Empty(charStrings.Subroutines);
         }
 
         [Fact]
