@@ -659,7 +659,8 @@
         private static IReadOnlyList<Type1CharstringDecryptedBytes> ReadSubroutines(Type1Tokenizer tokenizer, int lenIv, bool isLenientParsing)
         {
             var length = (int)ReadNumeric(tokenizer);
-            var subroutines = new List<Type1CharstringDecryptedBytes>(length);
+            // The length comes from the font, so it is not used as the capacity: the list grows with the entries actually read.
+            var subroutines = new List<Type1CharstringDecryptedBytes>();
 
             ReadExpected(tokenizer, Type1Token.TokenType.Name, "array");
 

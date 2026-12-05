@@ -2,10 +2,24 @@
 {
     using UglyToad.PdfPig.Core;
     using UglyToad.PdfPig.Fonts.Type1.CharStrings;
+    using UglyToad.PdfPig.Fonts.Type1.CharStrings.Commands;
+    using UglyToad.PdfPig.Fonts.Type1.CharStrings.Commands.Arithmetic;
     using Integration;
 
     public class Type1CharStringParserTests
     {
+        [Fact]
+        public void CallOtherSubrArgumentCountIsNotUsedToAllocate()
+        {
+            var context = new Type1BuildCharContext(new Dictionary<int, Type1CharStrings.CommandSequence>(), _ => []);
+            context.Stack.Push(1);
+            context.Stack.Push(int.MaxValue);
+            context.Stack.Push(3);
+
+            // Only one argument is on the stack: an invalid charstring, not a list of int.MaxValue arguments to allocate.
+            Assert.Throws<InvalidOperationException>(() => CallOtherSubrCommand.Run(context));
+        }
+
         [Fact]
         public void CorrectBoundingBoxesFlexPoints()
         {
