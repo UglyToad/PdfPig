@@ -199,10 +199,26 @@
 
         private bool TryReadNumber(char c, out Type1Token numberToken)
         {
+            var isAtEnd = false;
             char GetNext()
             {
-                bytes.MoveNext();
-                return (char)bytes.CurrentByte;
+                if (bytes.MoveNext())
+                {
+                    return (char)bytes.CurrentByte;
+                }
+
+                // At the end CurrentByte keeps the last byte: a digit there would never end the digit loops.
+                isAtEnd = true;
+                return '\0';
+            }
+
+            // Steps back over the character read past the number, unless the input ended there.
+            void UnreadLast()
+            {
+                if (!isAtEnd)
+                {
+                    bytes.Seek(bytes.CurrentOffset - 1);
+                }
             }
 
             numberToken = null;
@@ -251,7 +267,7 @@
             else
             {
                 // integer
-                bytes.Seek(bytes.CurrentOffset - 1);
+                UnreadLast();
 
                 numberToken = new Type1Token(sb.ToString(), Type1Token.TokenType.Integer);
                 return true;
@@ -309,7 +325,7 @@
                 }
             }
 
-            bytes.Seek(bytes.CurrentOffset - 1);
+            UnreadLast();
             if (radix != null)
             {
                 var number = Convert.ToInt32(sb.ToString(), int.Parse(radix.ToString(), CultureInfo.InvariantCulture));
@@ -378,6 +394,9 @@
             bytes.MoveNext();
             // TODO: may be wrong
            // bytes.MoveNext();
+
+            // The length comes from the font: never allocate or read past the end of the input.
+            length = (int)Math.Min(length, bytes.Length - bytes.CurrentOffset);
 
             byte[] data = new byte[length];
             for (int i = 0; i < length; i++)
