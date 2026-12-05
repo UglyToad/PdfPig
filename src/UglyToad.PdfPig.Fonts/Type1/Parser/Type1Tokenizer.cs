@@ -136,11 +136,6 @@
 
         private Type1Token ReadString()
         {
-            char GetNext()
-            {
-                bytes.MoveNext();
-                return (char)bytes.CurrentByte;
-            }
             stringBuffer.Clear();
 
             while (bytes.MoveNext())
@@ -165,7 +160,12 @@
                         break;
                     case '\\':
                         // escapes: \n \r \t \b \f \\ \( \)
-                        char c1 = GetNext();
+                        if (!bytes.MoveNext())
+                        {
+                            return null;
+                        }
+
+                        char c1 = (char)bytes.CurrentByte;
                         switch (c1)
                         {
                             case 'n':
@@ -177,11 +177,16 @@
                             case '(': stringBuffer.Append('('); break;
                             case ')': stringBuffer.Append(')'); break;
                         }
-                        // octal \ddd
-                        if (char.IsDigit(c1))
+                        // octal \ddd: one to three octal digits, so stop at the first byte that is not one
+                        if (c1 >= '0' && c1 <= '7')
                         {
-                            var rawOctal = new string([c1, GetNext(), GetNext()]);
-                            var code = Convert.ToInt32(rawOctal, 8);
+                            var code = c1 - '0';
+                            for (var i = 1; i < 3 && bytes.Peek() is >= (byte)'0' and <= (byte)'7'; i++)
+                            {
+                                bytes.MoveNext();
+                                code = code * 8 + bytes.CurrentByte - '0';
+                            }
+
                             stringBuffer.Append((char)code);
                         }
                         break;

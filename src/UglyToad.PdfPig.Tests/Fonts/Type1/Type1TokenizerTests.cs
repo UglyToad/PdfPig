@@ -20,6 +20,32 @@ namespace UglyToad.PdfPig.Tests.Fonts.Type1
             Assert.Null(tokenizer.GetNext());
         }
 
+        [Theory]
+        [InlineData(@"(\251)", "©")]
+        [InlineData(@"(\1)", "\u0001")]
+        [InlineData(@"(\12a)", "\na")]
+        [InlineData(@"(\18)", "\u00018")]
+        [InlineData(@"(a\)b)", "a)b")]
+        public void ReadsEscapesInString(string input, string expected)
+        {
+            var tokenizer = new Type1Tokenizer(new MemoryInputBytes(Encoding.ASCII.GetBytes(input)));
+
+            Assert.Equal(Type1Token.TokenType.String, tokenizer.CurrentToken.Type);
+            Assert.Equal(expected, tokenizer.CurrentToken.Text);
+            Assert.Null(tokenizer.GetNext());
+        }
+
+        [Theory]
+        [InlineData(@"(a\")]
+        [InlineData(@"(a\1")]
+        [InlineData(@"(a\12")]
+        public void StringEndingInEscapeAtEndOfInputIsNotRead(string input)
+        {
+            var tokenizer = new Type1Tokenizer(new MemoryInputBytes(Encoding.ASCII.GetBytes(input)));
+
+            Assert.Null(tokenizer.CurrentToken);
+        }
+
         [Fact]
         public void CharStringLongerThanInputIsCutAtEndOfInput()
         {
