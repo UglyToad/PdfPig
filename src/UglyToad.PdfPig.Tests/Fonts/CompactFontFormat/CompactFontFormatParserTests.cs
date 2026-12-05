@@ -19,6 +19,23 @@
         }
 
         [Fact]
+        public void TopDictWithoutEncodingOperatorUsesStandardEncoding()
+        {
+            // MinionPro.bin has no Encoding operator in its Top DICT. The CFF specification
+            // (Adobe Technical Note #5176) defines the default as 0, StandardEncoding.
+            var fileBytes = GetFileBytes("MinionPro.bin");
+
+            var font = CompactFontFormatParser.Parse(new CompactFontFormatData(fileBytes)).Fonts["MinionPro-It"];
+
+            Assert.NotNull(font.Encoding);
+            Assert.Equal("A", font.Encoding.GetName(65));
+            Assert.Equal("quotesingle", font.Encoding.GetName(169));
+            Assert.Equal("quotedblleft", font.Encoding.GetName(170));
+            Assert.Equal("endash", font.Encoding.GetName(177));
+            Assert.Equal("quotedblright", font.Encoding.GetName(186));
+        }
+
+        [Fact]
         public void CanReadCffTableOfOpenTypeFont()
         {
             // An OpenType font with PostScript outlines ("OTTO"), as a PDF embeds it in FontFile3 /Subtype /OpenType.

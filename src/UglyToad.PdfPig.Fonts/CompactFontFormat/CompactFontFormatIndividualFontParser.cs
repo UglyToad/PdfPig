@@ -101,8 +101,13 @@
 
             var encoding = topDictionary.EncodingOffset;
 
+            // CFF spec (Adobe TN #5176, Top DICT): Encoding defaults to 0, StandardEncoding.
             Encoding fontEncoding = null;
-            if (encoding != CompactFontFormatTopLevelDictionary.UnsetOffset)
+            if (encoding == CompactFontFormatTopLevelDictionary.UnsetOffset)
+            {
+                fontEncoding = CompactFontFormatStandardEncoding.Instance;
+            }
+            else
             {
                 if (encoding == 0)
                 {
