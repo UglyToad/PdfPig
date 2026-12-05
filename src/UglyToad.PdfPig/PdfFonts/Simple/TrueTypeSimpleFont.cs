@@ -317,10 +317,21 @@
             }
             else
             {
-                // (3, 1) - (Windows, Unicode)
-                if (font.WindowsUnicodeCMap != null && !string.IsNullOrEmpty(unicode))
+                // (3, 1) - (Windows, Unicode). PDF 32000-1 9.6.6.4: code -> name via /Encoding ->
+                // Unicode via the Adobe Glyph List. The ToUnicode value is for text extraction only
+                // (WinAnsi 0xAD is 'hyphen' U+002D, ToUnicode may say U+00AD); it stays the fallback.
+                if (font.WindowsUnicodeCMap != null)
                 {
-                    glyphId = font.WindowsUnicodeCMap.CharacterCodeToGlyphIndex(unicode[0]);
+                    var fromName = GlyphList.AdobeGlyphList.NameToUnicode(name);
+                    if (!string.IsNullOrEmpty(fromName))
+                    {
+                        glyphId = font.WindowsUnicodeCMap.CharacterCodeToGlyphIndex(fromName[0]);
+                    }
+
+                    if (glyphId == 0 && !string.IsNullOrEmpty(unicode))
+                    {
+                        glyphId = font.WindowsUnicodeCMap.CharacterCodeToGlyphIndex(unicode[0]);
+                    }
                 }
 
                 if (glyphId == 0
