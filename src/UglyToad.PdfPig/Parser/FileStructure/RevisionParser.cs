@@ -99,10 +99,7 @@ internal static class RevisionParser
         }
 
         var eofEnd = bytes.CurrentOffset;
-        if (!ConsumeEol(bytes) && bytes.Peek().HasValue)
-        {
-            return null;
-        }
+        ConsumeEol(bytes);
 
         return bytes.CurrentOffset <= upperBound ? (eofEnd, bytes.CurrentOffset) : null;
     }

@@ -71,6 +71,16 @@ public class DocumentRevisionTests
     }
 
     [Fact]
+    public void UpdateStartingImmediatelyAfterEofPreservesThePreviousRevisionEnd()
+    {
+        using var document = PdfDocument.Open(IntegrationHelpers.GetDocumentPath("OPEN.RABBIT.ENGLISH.LOP.pdf"));
+
+        var first = document.Structure.Revisions[0];
+        Assert.Equal(143286, first.EofEndOffset);
+        Assert.Equal(143286, first.EndOffset);
+    }
+
+    [Fact]
     public void MissingHistoricalEofOnlyLeavesThatRevisionUnconfirmed()
     {
         var bytes = File.ReadAllBytes(IntegrationHelpers.GetDocumentPath("bold-italic.pdf"));
@@ -122,6 +132,22 @@ public class DocumentRevisionTests
         using var document = PdfDocument.Open(IntegrationHelpers.GetSpecificTestDocumentPath("InvalidCast.pdf"));
         Assert.Null(document.Structure.Revisions[1].EofEndOffset);
         Assert.Null(document.Structure.Revisions[1].EndOffset);
+    }
+
+    [Fact]
+    public void ForwardLinkOutsideTheOldestPairLeavesRevisionHistoryEmpty()
+    {
+        using var bytes = new MemoryInputBytes(new byte[32]);
+        var offsets = new Dictionary<IndirectReference, XrefLocation>();
+        XrefTable[] sections =
+        [
+            new(10, offsets, DictionaryToken.Empty, 10, XrefOffsetCorrection.None, 0),
+            new(20, offsets, DictionaryToken.Empty, 20, XrefOffsetCorrection.None, 0),
+            new(5, offsets, DictionaryToken.Empty, 5, XrefOffsetCorrection.None, 0)
+        ];
+        var parts = sections.Select(CrossReferenceTablePart.FromXrefSection).ToArray();
+
+        Assert.Empty(RevisionParser.Read(bytes, sections, parts, [0, 1, 2], null));
     }
 
     [Fact]
