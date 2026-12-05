@@ -164,7 +164,7 @@
                         log.Error("Failed to decode ToUnicode CMap for a TrueType font in file.");
                     }
                 }
-                catch (Exception ex)
+                catch (Exception ex) when (!ex.IsInputStreamFailure())
                 {
                     log.Error("Failed to decode ToUnicode CMap for a TrueType font in file due to an exception.", ex);
                 }
@@ -256,7 +256,7 @@
 
                 return font;
             }
-            catch (Exception ex)
+            catch (Exception ex) when (!ex.IsInputStreamFailure())
             {
                 log.Error("Could not parse the TrueType font.", ex);
                 return null;
