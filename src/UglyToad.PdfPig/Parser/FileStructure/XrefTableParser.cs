@@ -161,6 +161,7 @@ internal static class XrefTableParser
                     xrefOffset,
                     offsets,
                     trailer,
+                    scanner.CurrentPosition,
                     correctionType,
                     correction);
             }
@@ -240,7 +241,7 @@ internal static class XrefTableParser
             }
         } while (ix < readNums.Count);
 
-        return new XrefTable(xrefOffset, offsets, trailer, correctionType, correction);
+        return new XrefTable(xrefOffset, offsets, trailer, scanner.CurrentPosition, correctionType, correction);
     }
 
     private static bool TryReadXrefToken(ISeekableTokenScanner scanner)

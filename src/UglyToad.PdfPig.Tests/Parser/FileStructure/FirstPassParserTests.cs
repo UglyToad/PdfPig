@@ -46,7 +46,7 @@ public class FirstPassParserTests
             new CoreTokenScanner(ib.Bytes, new StackDepthGuard(256)),
             DefaultFilterProvider.Instance);
 
-        Assert.Equal(2, results.Parts.Count);
+        Assert.Equal(2, results.Parts.Length);
         Assert.NotNull(results.Trailer);
 
         Assert.Equal(results.XrefOffsets[new IndirectReference(8, 0)].Value1, 500);

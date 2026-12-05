@@ -14,6 +14,8 @@ internal sealed class XrefStream : IXrefSection
 
     public DictionaryToken Dictionary { get; }
 
+    public long DictionaryEnd { get; }
+
     public XrefOffsetCorrection CorrectionType { get; }
 
     public long OffsetCorrection { get; }
@@ -22,12 +24,14 @@ internal sealed class XrefStream : IXrefSection
         long offset,
         IReadOnlyDictionary<IndirectReference, XrefLocation> objectOffsets,
         DictionaryToken streamDictionary,
+        long dictionaryEnd,
         XrefOffsetCorrection correctionType,
         long offsetCorrection)
     {
         Offset = offset;
         ObjectOffsets = objectOffsets;
         Dictionary = streamDictionary;
+        DictionaryEnd = dictionaryEnd;
         CorrectionType = correctionType;
         OffsetCorrection = offsetCorrection;
     }

@@ -3,7 +3,6 @@
     using System;
     using System.Collections.Generic;
     using Core;
-    using Parser.FileStructure;
     using System.Linq;
 
     /// <summary>
@@ -53,7 +52,7 @@
         internal bool IsBruteForced { get; }
 
         internal CrossReferenceTable(
-            IReadOnlyList<IXrefSection> sections,
+            CrossReferenceTablePart[] parts,
             IReadOnlyDictionary<IndirectReference, XrefLocation> objectOffsets, 
             TrailerDictionary trailer,
             bool isBruteForced)
@@ -63,14 +62,7 @@
                 throw new ArgumentNullException(nameof(objectOffsets));
             }
 
-            if (sections is null)
-            {
-                throw new ArgumentNullException(nameof(sections));
-            }
-            
-            parts = sections
-                .Select(CrossReferenceTablePart.FromXrefSection)
-                .ToArray();
+            this.parts = parts ?? throw new ArgumentNullException(nameof(parts));
 
             CrossReferenceOffsets = parts
                 .Select(p => new CrossReferenceOffset(p.Offset, p.Previous))

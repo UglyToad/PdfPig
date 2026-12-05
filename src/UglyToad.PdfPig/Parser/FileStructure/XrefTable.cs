@@ -17,6 +17,8 @@ internal sealed class XrefTable : IXrefSection
 
     public DictionaryToken? Dictionary { get; }
 
+    public long DictionaryEnd { get; }
+
     public XrefOffsetCorrection CorrectionType { get; }
 
     public long OffsetCorrection { get; }
@@ -25,12 +27,14 @@ internal sealed class XrefTable : IXrefSection
         long offset,
         IReadOnlyDictionary<IndirectReference, XrefLocation> objectOffsets,
         DictionaryToken? trailer,
+        long dictionaryEnd,
         XrefOffsetCorrection correctionType,
         long offsetCorrection)
     {
         Offset = offset;
         ObjectOffsets = objectOffsets;
         Dictionary = trailer;
+        DictionaryEnd = dictionaryEnd;
         CorrectionType = correctionType;
         OffsetCorrection = offsetCorrection;
     }

@@ -22,6 +22,7 @@
             using var document = PdfDocument.Open(path);
 
             Assert.Equal(1, document.NumberOfPages);
+            Assert.Empty(document.Structure.Revisions);
         }
 
         [Fact]
@@ -71,6 +72,7 @@
             using var document = PdfDocument.Open(bytes);
 
             Assert.Equal(516248, document.Structure.XrefOffset);
+            Assert.Empty(document.Structure.Revisions);
         }
     }
 }
