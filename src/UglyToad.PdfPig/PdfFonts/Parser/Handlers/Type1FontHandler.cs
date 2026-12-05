@@ -231,7 +231,7 @@ namespace UglyToad.PdfPig.PdfFonts.Parser.Handlers
 
                 return Union<Type1Font, CompactFontFormatFontCollection>.One(font);
             }
-            catch
+            catch (Exception ex) when (!ex.IsInputStreamFailure())
             {
                 // ignored.
             }
