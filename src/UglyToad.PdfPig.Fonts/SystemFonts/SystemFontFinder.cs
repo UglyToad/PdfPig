@@ -252,13 +252,9 @@ public sealed class SystemFontFinder : ISystemFontFinder
             return cachedResult;
         }
 
-        if (nameToFileNameMap.TryGetValue(name, out var location))
+        if (TryGetMappedFont(name, out var mappedFont))
         {
-            var found = location.FaceIndex < 0
-                ? TryReadFile(location.Path, false, name, out var result)
-                : TryReadCollectionFace(location.Path, location.FaceIndex, out result);
-
-            return found ? result : null;
+            return mappedFont;
         }
 
         // First pass: fonts whose filename starts with the same letter as the requested name –
@@ -300,7 +296,30 @@ public sealed class SystemFontFinder : ISystemFontFinder
             }
         }
 
-        return null;
+        // Another search may have read the font's file since the map was checked above, and the passes then skipped it:
+        // the names of a file are mapped before it is marked as read.
+        return TryGetMappedFont(name, out mappedFont) ? mappedFont : null;
+    }
+
+    /// <summary>
+    /// Read the font that <paramref name="name"/> is mapped to.
+    /// </summary>
+    /// <returns><see langword="true"/> if the name is mapped, even if its font cannot be read.</returns>
+    private bool TryGetMappedFont(string name, out TrueTypeFont? font)
+    {
+        font = null;
+
+        if (!nameToFileNameMap.TryGetValue(name, out var location))
+        {
+            return false;
+        }
+
+        var found = location.FaceIndex < 0
+            ? TryReadFile(location.Path, false, name, out var result)
+            : TryReadCollectionFace(location.Path, location.FaceIndex, out result);
+
+        font = found ? result : null;
+        return true;
     }
 
     private bool TryGetTrueTypeFont(string name, SystemFontRecord record, out TrueTypeFont? font)
