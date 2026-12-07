@@ -2,6 +2,7 @@ namespace UglyToad.PdfPig.Functions.Type4
 {
     using System;
     using System.Buffers;
+    using UglyToad.PdfPig.Core;
 
     /// <summary>
     /// Typed operand stack for Type 4 function execution. Operates on a caller-provided
@@ -10,6 +11,11 @@ namespace UglyToad.PdfPig.Functions.Type4
     /// </summary>
     internal ref struct OperandStack
     {
+        /// <summary>
+        /// The most entries the stack grows to. The PDF specification requires implementations to provide only 100.
+        /// </summary>
+        internal const int MaxCapacity = 1000;
+
         private Span<Operand> items;
         private Operand[]? rented;
 
@@ -220,7 +226,12 @@ namespace UglyToad.PdfPig.Functions.Type4
 
         private void Grow(int required)
         {
-            int newCapacity = items.Length == 0 ? 16 : items.Length * 2;
+            if (required > MaxCapacity)
+            {
+                throw new PdfDocumentFormatException($"The Type 4 function needs more than {MaxCapacity} operand stack entries.");
+            }
+
+            int newCapacity = items.Length == 0 ? 16 : Math.Min(items.Length * 2, MaxCapacity);
             if (newCapacity < required)
             {
                 newCapacity = required;
@@ -229,7 +240,8 @@ namespace UglyToad.PdfPig.Functions.Type4
             Operand[] newArray = ArrayPool<Operand>.Shared.Rent(newCapacity);
             items.Slice(0, Count).CopyTo(newArray);
             Operand[]? toReturn = rented;
-            items = newArray;
+            // The pool may hand out a larger array; use only what was asked for, so the limit holds.
+            items = newArray.AsSpan(0, newCapacity);
             rented = newArray;
             
             if (toReturn is not null)

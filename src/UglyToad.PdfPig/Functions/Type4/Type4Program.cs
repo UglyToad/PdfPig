@@ -1,15 +1,26 @@
 namespace UglyToad.PdfPig.Functions.Type4
 {
     using System;
+    using UglyToad.PdfPig.Core;
 
     /// <summary>
     /// A compiled Type 4 (PostScript calculator) function: a flat instruction array per
     /// procedure, executed against a typed operand stack without boxing or per-evaluation
-    /// allocations. Immutable after construction and safe for concurrent use.
+    /// allocations. Safe for concurrent use.
     /// </summary>
     internal sealed class Type4Program
     {
+        /// <summary>
+        /// The most steps one execution may take: an instruction or procedure call each, and a roll as many as the operands
+        /// it moves. Type 4 functions have no loops, so a genuine program stays far below this; a procedure that gets a
+        /// copy of itself as an operand would never stop.
+        /// </summary>
+        internal const int MaxSteps = 1_000_000;
+
         private readonly Instruction[][] procedures;
+
+        // Set once a run exceeds MaxSteps, so later runs fail at once rather than run to the limit again.
+        private volatile bool stepLimitExceeded;
 
         /// <param name="procedures">procedures[0] is the main program; nested procedures are referenced by index.</param>
         internal Type4Program(Instruction[][] procedures)
@@ -22,17 +33,25 @@ namespace UglyToad.PdfPig.Functions.Type4
         /// </summary>
         public void Execute(ref OperandStack stack)
         {
+            if (stepLimitExceeded)
+            {
+                throw StepLimitException();
+            }
+
             Span<CallFrame> initialBuffer = stackalloc CallFrame[32];
             var frames = new CallStack(initialBuffer);
 
             int procedureIndex = 0;
             int i = 0;
+            long steps = 0;
 
             while (true)
             {
                 Instruction[] code = procedures[procedureIndex];
                 while (i < code.Length)
                 {
+                    AddSteps(ref steps, 1);
+
                     // The instruction pointer is advanced before the instruction runs so that the
                     // frame pushed by a call resumes at the following instruction.
                     ref readonly Instruction instruction = ref code[i++];
@@ -427,6 +446,7 @@ namespace UglyToad.PdfPig.Functions.Type4
                         {
                             int j = stack.PopInt();
                             int n = stack.PopInt();
+                            AddSteps(ref steps, Math.Max(n, 0));
                             stack.Roll(n, j);
                             break;
                         }
@@ -445,6 +465,7 @@ namespace UglyToad.PdfPig.Functions.Type4
                 // control returns here, as it was when this was a loop around a recursive call.
                 if (stack.Count > 0 && stack.Peek().Kind == OperandKind.Procedure)
                 {
+                    AddSteps(ref steps, 1);
                     frames.Push(procedureIndex, i);
                     procedureIndex = stack.Pop().AsProcedureIndex;
                     i = 0;
@@ -459,6 +480,19 @@ namespace UglyToad.PdfPig.Functions.Type4
                 frames.Pop(out procedureIndex, out i);
             }
         }
+
+        private void AddSteps(ref long steps, long count)
+        {
+            steps += count;
+            if (steps > MaxSteps)
+            {
+                stepLimitExceeded = true;
+                throw StepLimitException();
+            }
+        }
+
+        private static PdfDocumentFormatException StepLimitException()
+            => new PdfDocumentFormatException($"The Type 4 function did not finish within {MaxSteps} steps.");
 
         private static double ToRadians(double val) => (Math.PI / 180.0) * val;
 
