@@ -903,6 +903,10 @@
                     var pixels = actual.GetPixelSpan();
                     Assert.Equal(1189560, pixels.Length);
                     Assert.Equal(expected, pixels.Slice(0, 4 * 200).ToArray());
+
+                    // The extra data follows the last row, so the last row starts as poppler reads it.
+                    byte[] lastRow = [109, 117, 181, 255, 152, 158, 219, 255, 91, 94, 150, 255, 103, 103, 156, 255];
+                    Assert.Equal(lastRow, pixels.Slice(4 * 431 * 689, 4 * 4).ToArray());
                 }
             }
         }
