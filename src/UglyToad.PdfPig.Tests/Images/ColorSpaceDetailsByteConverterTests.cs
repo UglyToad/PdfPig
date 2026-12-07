@@ -3,6 +3,7 @@
     using PdfPig.Graphics.Colors;
     using PdfPig.Graphics.Core;
     using PdfPig.Images;
+    using PdfPig.Images.Png;
     using PdfPig.Tests.Integration;
 
     /// <summary>
@@ -113,8 +114,7 @@
         [Fact]
         public void UnpackedSamplesWithStridePadding()
         {
-            // Four bits a sample and rows padded to whole bytes, so after unpacking each row has a fourth sample
-            // to drop. The samples are in a buffer of the converter's own by then.
+            // Four bits a sample and rows padded to whole bytes, so each row ends in half a byte to drop.
             AssertConverts(DeviceGrayColorSpaceDetails.Instance, [0x12, 0x30, 0x45, 0x60], 4, 3, 2, null, [17, 34, 51, 68, 85, 102]);
         }
 
@@ -125,6 +125,94 @@
             var indexed = new IndexedColorSpaceDetails(DeviceGrayColorSpaceDetails.Instance, 1, [0, 255]);
 
             AssertConverts(indexed, [0b1010_0000, 0b0100_0000], 1, 3, 2, null, [255, 0, 255, 0, 255, 0]);
+        }
+
+        [Theory]
+        [InlineData(3, 4, new byte[] { 0x12, 0x3F, 0x45, 0x6F }, new byte[] { 17, 34, 51, 68, 85, 102 })]
+        [InlineData(3, 1, new byte[] { 0b1011_1111, 0b0111_1111 }, new byte[] { 255, 0, 255, 0, 255, 255 })]
+        [InlineData(4, 1, new byte[] { 0b1010_1111, 0b0101_1111 }, new byte[] { 255, 0, 255, 0, 0, 255, 0, 255 })]
+        public void UnpackedSamplesWithMoreThanOneComponent(int components, int bitsPerComponent, byte[] input, byte[] expected)
+        {
+            // An image one pixel wide and two rows high. Each row is padded to whole bytes with bits that are set.
+            ColorSpaceDetails details = components == 3 ? DeviceRgbColorSpaceDetails.Instance : DeviceCmykColorSpaceDetails.Instance;
+
+            AssertConverts(details, input, bitsPerComponent, 1, 2, null, expected);
+        }
+
+        [Fact]
+        public void UnpackedSamplesWithMoreThanOneComponentAcrossBytes()
+        {
+            // Three pixels of two-bit RGB make 18 bits a row, so each row ends in six padding bits.
+            AssertConverts(DeviceRgbColorSpaceDetails.Instance, [0xC6, 0xC5, 0xBF, 0x2F, 0xD8, 0x7F], 2, 3, 2, null,
+                [255, 0, 85, 170, 255, 0, 85, 85, 170, 0, 170, 255, 255, 255, 85, 170, 0, 85]);
+        }
+
+        [Fact]
+        public void UnpackedSamplesEndingInsideARow()
+        {
+            // Four bits a sample in rows of two bytes, and the data ends halfway through the second row.
+            AssertConverts(DeviceGrayColorSpaceDetails.Instance, [0x12, 0x3F, 0x45], 4, 3, 2, null, [17, 34, 51, 68, 85, 0]);
+        }
+
+        [Fact]
+        public void UnpackedSamplesWithAnEndOfLineAfterTheLastRow()
+        {
+            AssertConverts(DeviceGrayColorSpaceDetails.Instance, [0b1010_1010, 0b0101_0101, 0x0D], 1, 8, 2, null,
+                [255, 0, 255, 0, 255, 0, 255, 0, 0, 255, 0, 255, 0, 255, 0, 255]);
+        }
+
+        [Fact]
+        public void UnpackedSamplesOfAnImageWithoutWidth()
+        {
+            AssertConverts(DeviceGrayColorSpaceDetails.Instance, [0xFF, 0xFF], 1, 0, 2, null, []);
+        }
+
+        [Theory]
+        [InlineData(3)]
+        [InlineData(12)]
+        public void TryGetPngWithUnsupportedBitsPerComponent(int bitsPerComponent)
+        {
+            // ISO 32000-1 allows 1, 2, 4, 8 and 16 bits a component.
+            var image = new TestPdfImage
+            {
+                ColorSpaceDetails = DeviceRgbColorSpaceDetails.Instance,
+                DecodedBytes = new byte[2 * (((9 * bitsPerComponent) + 7) / 8)],
+                BitsPerComponent = bitsPerComponent,
+                WidthInSamples = 3,
+                HeightInSamples = 2
+            };
+
+            Assert.False(image.TryGetPng(out _));
+        }
+
+        [Fact]
+        public void TryGetPngWithAnEndOfLineAfterTheLastRow()
+        {
+            // One-bit images without a filter, 96 by 64 pixels, whose data ends in a carriage return after the last row.
+            var path = IntegrationHelpers.GetDocumentPath("ssm2163.pdf");
+            using var document = PdfDocument.Open(path, new ParsingOptions { UseLenientParsing = true, SkipMissingFonts = true });
+
+            var images = document.GetPage(7).GetImages().ToArray();
+
+            Assert.Equal(3, images.Length);
+            foreach (var image in images)
+            {
+                Assert.True(image.TryGetBytesAsMemory(out var memory));
+                var data = memory.ToArray();
+                Assert.Equal((12 * 64) + 1, data.Length);
+
+                Assert.True(image.TryGetPng(out var bytes));
+                var png = Png.Open(bytes);
+
+                for (var y = 0; y < 64; y++)
+                {
+                    for (var x = 0; x < 96; x++)
+                    {
+                        var gray = ((data[(y * 12) + (x / 8)] >> (7 - (x % 8))) & 1) == 1 ? byte.MaxValue : byte.MinValue;
+                        Assert.Equal(new Pixel(gray, gray, gray, byte.MaxValue, false), png.GetPixel(x, y));
+                    }
+                }
+            }
         }
 
         [Theory]
