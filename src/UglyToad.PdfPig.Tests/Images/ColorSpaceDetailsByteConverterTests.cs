@@ -31,6 +31,69 @@
         }
 
         [Fact]
+        public void DecodeArrayOnIndexedLeavesTheInputAsItIs()
+        {
+            // The Decode array turns index i into 255 - i.
+            var indexed = new IndexedColorSpaceDetails(DeviceGrayColorSpaceDetails.Instance, 255,
+                Enumerable.Range(0, 256).Select(x => (byte)(x / 2)).ToArray());
+
+            AssertConverts(indexed, [0, 1, 2, 255], 8, 4, 1, [255.0, 0.0], [127, 127, 126, 0]);
+        }
+
+        [Fact]
+        public void NothingToConvertReturnsTheInput()
+        {
+            byte[] input = [0, 64, 128, 255];
+
+            var result = ColorSpaceDetailsByteConverter.Convert(DeviceGrayColorSpaceDetails.Instance, input, 8, 4, 1, null, RenderingIntent.RelativeColorimetric);
+
+            Assert.True(result.Overlaps(input));
+        }
+
+        [Fact]
+        public void IndexedOnOneComponentWithDecodeArrayAllocatesOneBuffer()
+        {
+            // The decoded indices are in a buffer of the converter's own, so the colours can go over them.
+            var indexed = new IndexedColorSpaceDetails(DeviceGrayColorSpaceDetails.Instance, 255,
+                Enumerable.Range(0, 256).Select(x => (byte)x).ToArray());
+            double[] decode = [255.0, 0.0];
+            var input = new byte[1024 * 1024];
+
+#if NET
+            var allocatedBefore = GC.GetAllocatedBytesForCurrentThread();
+#endif
+            var result = ColorSpaceDetailsByteConverter.Convert(indexed, input, 8, 1024, 1024, decode, RenderingIntent.RelativeColorimetric);
+#if NET
+            Assert.InRange(GC.GetAllocatedBytesForCurrentThread() - allocatedBefore, input.Length, input.Length + 64 * 1024);
+#endif
+
+            Assert.Equal(255, result[0]);
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void UnpackedIndexedSamplesAllocateOneBuffer(bool withDecode)
+        {
+            // The indices are unpacked into a buffer of the converter's own, one byte each, so decoding and the
+            // lookup can work in it.
+            var indexed = new IndexedColorSpaceDetails(DeviceGrayColorSpaceDetails.Instance, 255,
+                Enumerable.Range(0, 256).Select(x => (byte)x).ToArray());
+            double[]? decode = withDecode ? [15.0, 0.0] : null;
+            var input = new byte[512 * 1024];
+
+#if NET
+            var allocatedBefore = GC.GetAllocatedBytesForCurrentThread();
+#endif
+            var result = ColorSpaceDetailsByteConverter.Convert(indexed, input, 4, 1024, 1024, decode, RenderingIntent.RelativeColorimetric);
+#if NET
+            Assert.InRange(GC.GetAllocatedBytesForCurrentThread() - allocatedBefore, 2 * input.Length, 2 * input.Length + 64 * 1024);
+#endif
+
+            Assert.Equal(withDecode ? 15 : 0, result[0]);
+        }
+
+        [Fact]
         public void IndexedOnOneComponentLeavesTheInputAsItIs()
         {
             // The last index is above hival, so it is read as hival.

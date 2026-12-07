@@ -32,8 +32,8 @@
         /// before the colour space transform is applied. An empty or null <paramref name="decode"/> means "use the
         /// colour space default" (which is a no-op for the common case).
         /// <para>
-        /// The bytes in <paramref name="decoded"/> are left as they are. When nothing needs converting, the
-        /// result is <paramref name="decoded"/> itself.
+        /// The bytes in <paramref name="decoded"/> are left as they are. The result may share memory with
+        /// <paramref name="decoded"/>, for instance when nothing needs converting.
         /// </para>
         /// </remarks>
         public static Span<byte> Convert(ColorSpaceDetails details, Span<byte> decoded, int bitsPerComponent, int imageWidth, int imageHeight,
@@ -79,16 +79,17 @@
                 }
             }
 
-            decoded = ApplyDecode(decoded, ownsBuffer, details, decode, bitsPerComponent);
+            decoded = ApplyDecode(decoded, ref ownsBuffer, details, decode, bitsPerComponent);
 
             return ownsBuffer ? details.TransformInPlace(decoded, intent) : details.Transform(decoded, intent);
         }
 
         /// <summary>
         /// Returns <paramref name="samples"/> when the Decode array leaves them as they are. Otherwise the decoded
-        /// samples go to <paramref name="samples"/> if <paramref name="inPlace"/> is set, or to a new buffer.
+        /// samples go to <paramref name="samples"/> if <paramref name="ownsSamples"/> is set, or to a new buffer,
+        /// which the caller then owns.
         /// </summary>
-        private static Span<byte> ApplyDecode(Span<byte> samples, bool inPlace, ColorSpaceDetails details, IReadOnlyList<double>? decode, int bitsPerComponent)
+        private static Span<byte> ApplyDecode(Span<byte> samples, scoped ref bool ownsSamples, ColorSpaceDetails details, IReadOnlyList<double>? decode, int bitsPerComponent)
         {
             if (bitsPerComponent == 16)
             {
@@ -124,7 +125,8 @@
                 }
             }
 
-            Span<byte> target = inPlace ? samples : new byte[samples.Length];
+            Span<byte> target = ownsSamples ? samples : new byte[samples.Length];
+            ownsSamples = true;
 
             // Per PDF 2.0 8.9.5.10, for each component c with raw sample S in [0, sampleMax]:
             //     x_c = Dmin_c + S * (Dmax_c - Dmin_c) / sampleMax
