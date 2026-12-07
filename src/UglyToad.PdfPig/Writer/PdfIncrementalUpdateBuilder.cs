@@ -98,6 +98,7 @@ namespace UglyToad.PdfPig.Writer
         /// <summary>
         /// Adds a file to the document as an embedded file, which readers show as an attachment of the document.
         /// Of the PDF/A standards embedded files can only be added to PDF/A-3 documents, for the others <see cref="Build()"/> throws a <see cref="NotSupportedException"/>.
+        /// Adding an embedded file to a certified document invalidates its certification signature.
         /// </summary>
         /// <param name="name">The name of the file, which no other embedded file of the document may have.</param>
         /// <param name="bytes">The bytes of the file.</param>
@@ -110,6 +111,7 @@ namespace UglyToad.PdfPig.Writer
         /// <summary>
         /// Adds a file to the document as an embedded file, which readers show as an attachment of the document.
         /// Of the PDF/A standards embedded files can only be added to PDF/A-3 documents, for the others <see cref="Build()"/> throws a <see cref="NotSupportedException"/>.
+        /// Adding an embedded file to a certified document invalidates its certification signature.
         /// </summary>
         /// <param name="name">The name of the file, which no other embedded file of the document may have.</param>
         /// <param name="bytes">The bytes of the file.</param>
@@ -139,6 +141,7 @@ namespace UglyToad.PdfPig.Writer
         /// file stay in the original document, which an incremental update leaves unchanged.
         /// A file can be replaced by removing it and adding the new file with the same name.
         /// Of the PDF/A standards embedded files can only be removed from PDF/A-3 documents, for the others <see cref="Build()"/> throws a <see cref="NotSupportedException"/>.
+        /// Removing an embedded file from a certified document invalidates its certification signature.
         /// </summary>
         /// <param name="name">The name of the file.</param>
         /// <returns><see langword="true"/> if the document or this update had an embedded file with the name, otherwise <see langword="false"/>.</returns>
