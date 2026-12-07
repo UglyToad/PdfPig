@@ -92,6 +92,21 @@
             Assert.Throws<InvalidFontFormatException>(() => CompactFontFormatParser.Parse(new CompactFontFormatData(openType)));
         }
 
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void CffTableThatIsTheWholeFontIsNotUnwrappedAgain(bool trueTypeTag)
+        {
+            var font = TestFontPrograms.CffTableIsTheWholeFont(TestFontPrograms.OpenTypeCffFont(65));
+            if (trueTypeTag)
+            {
+                new byte[] { 0x00, 0x01, 0x00, 0x00 }.CopyTo(font, 0);
+            }
+
+            // The font itself is read as CFF data, which fails.
+            Assert.ThrowsAny<Exception>(() => CompactFontFormatParser.Parse(new CompactFontFormatData(font)));
+        }
+
         [Fact]
         public void CanInterpretPercentSymbol()
         {

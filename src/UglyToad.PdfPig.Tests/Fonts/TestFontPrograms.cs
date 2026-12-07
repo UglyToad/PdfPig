@@ -135,6 +135,19 @@ namespace UglyToad.PdfPig.Tests.Fonts
         }
 
         /// <summary>
+        /// <paramref name="font"/> with its 'CFF ' table record pointing at the whole font, from offset 0, instead of at
+        /// the CFF data.
+        /// </summary>
+        public static byte[] CffTableIsTheWholeFont(byte[] font)
+        {
+            var record = TableRecord(font, "CFF ");
+            BinaryPrimitives.WriteUInt32BigEndian(record.Slice(8), 0);
+            BinaryPrimitives.WriteUInt32BigEndian(record.Slice(12), (uint)font.Length);
+
+            return font;
+        }
+
+        /// <summary>
         /// A cmap with a single platform 3 record, (3,1) or (3,0), whose format 4 subtable maps only
         /// <paramref name="code"/> to <paramref name="glyphIndex"/>.
         /// </summary>

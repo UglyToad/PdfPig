@@ -77,6 +77,14 @@ namespace UglyToad.PdfPig.Tests.Fonts.TrueType
             Assert.Equal(GetBounds("A"), PdfSubpath.GetBoundingRectangle(path));
         }
 
+        [Fact]
+        public void CffTableThatIsTheWholeFontIsNotRead()
+        {
+            var font = Parse(CffTableIsTheWholeFont(OpenTypeCffFont('Z')));
+
+            Assert.False(font.TryGetPath('Z', out _));
+        }
+
         private static TrueTypeFont Parse(byte[] bytes) => TrueTypeFontParser.Parse(new TrueTypeDataBytes(bytes));
 
         private static PdfRectangle? GetBounds(string name) => PdfSubpath.GetBoundingRectangle(MinionProCff.GetCharacterPath(name));

@@ -27,18 +27,25 @@
             {
                 // An OpenType font containing CFF data: read its CFF table.
                 case TagOtto:
-                    return Parse(ReadOpenTypeCffTable(data));
+                    return ParseCff(ReadOpenTypeCffTable(data));
                 case TagTtcf:
                     throw new NotSupportedException("True Type Collection fonts are not currently supported.");
                 // A TrueType sfnt version: normally glyf outlines, which are not CFF, but some fonts mislabelled this way
                 // have a CFF table, as TrueTypeFontParser also allows. Read it if there is one.
                 case TagTtfonly:
-                    return Parse(ReadOpenTypeCffTable(data));
+                    return ParseCff(ReadOpenTypeCffTable(data));
                 default:
                     data.Seek(0);
-                    break;
+                    return ParseCff(data);
             }
+        }
 
+        /// <summary>
+        /// Read bare CFF data. <see cref="Parse"/> removes an sfnt container only once, so a CFF table that is itself one
+        /// is not unwrapped again.
+        /// </summary>
+        private static CompactFontFormatFontCollection ParseCff(CompactFontFormatData data)
+        {
             var header = ReadHeader(data);
 
             var fontNames = ReadStringIndex(data);
