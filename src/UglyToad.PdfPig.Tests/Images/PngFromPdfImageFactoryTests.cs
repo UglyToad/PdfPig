@@ -2,6 +2,7 @@
 {
     using UglyToad.PdfPig.Graphics.Colors;
     using UglyToad.PdfPig.Images.Png;
+    using UglyToad.PdfPig.Tests.Integration;
 
     public class PngFromPdfImageFactoryTests
     {
@@ -348,6 +349,43 @@
                     Assert.Equal(new Pixel(r, g, b, a, false), png.GetPixel(x, y));
                 }
             }
+        }
+
+        [Theory]
+        [InlineData(0, 2, "")]
+        [InlineData(2, 0, "")]
+        [InlineData(0, 1, "\u0001\u0001\u0001")]
+        [InlineData(0, 1, "\n")]
+        public void NoPngForAnImageWithoutPixels(int width, int height, string data)
+        {
+            const string content = "q 10 0 0 10 0 0 cm /Im1 Do Q";
+            var pdf = IntegrationHelpers.BuildPdf(
+                "<< /Type /Catalog /Pages 2 0 R >>",
+                "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+                "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] /Resources << /XObject << /Im1 5 0 R >> >> /Contents 4 0 R >>",
+                $"<< /Length {content.Length} >>\nstream\n{content}\nendstream",
+                $"<< /Type /XObject /Subtype /Image /Width {width} /Height {height} /BitsPerComponent 8 /ColorSpace /DeviceRGB /Length {data.Length} >>\nstream\n{data}\nendstream");
+
+            using var document = PdfDocument.Open(pdf);
+            var image = Assert.Single(document.GetPage(1).GetImages());
+
+            Assert.False(image.TryGetPng(out _));
+        }
+
+        [Fact]
+        public void NoPngForAnInlineImageWithoutPixels()
+        {
+            const string content = "q 10 0 0 10 0 0 cm BI /W 0 /H 1 /BPC 8 /CS /RGB ID\nEI Q";
+            var pdf = IntegrationHelpers.BuildPdf(
+                "<< /Type /Catalog /Pages 2 0 R >>",
+                "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+                "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] /Contents 4 0 R >>",
+                $"<< /Length {content.Length} >>\nstream\n{content}\nendstream");
+
+            using var document = PdfDocument.Open(pdf);
+            var image = Assert.Single(document.GetPage(1).GetImages());
+
+            Assert.False(image.TryGetPng(out _));
         }
 
         private static byte FromCmyk(byte color, byte black) => (byte)(255 * (1 - (color / 255d)) * (1 - (black / 255d)));

@@ -72,6 +72,12 @@
         {
             bytes = null;
 
+            // PNG needs a width and height of at least 1, as does PDFBox's SampledImageReader.
+            if (image.WidthInSamples <= 0 || image.HeightInSamples <= 0)
+            {
+                return false;
+            }
+
             var hasValidDetails = image.ColorSpaceDetails != null && !(image.ColorSpaceDetails is UnsupportedColorSpaceDetails);
 
             var isColorSpaceSupported = hasValidDetails && image.ColorSpaceDetails!.BaseType != ColorSpace.Pattern;
