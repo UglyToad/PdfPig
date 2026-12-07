@@ -1,5 +1,6 @@
 namespace UglyToad.PdfPig.Tests.Functions.Type4
 {
+    using UglyToad.PdfPig.Core;
     using UglyToad.PdfPig.Functions.Type4;
 
     public class OperandStackTests
@@ -64,6 +65,20 @@ namespace UglyToad.PdfPig.Tests.Functions.Type4
                 Assert.Equal(i, stack.Pop().AsInteger);
             }
             stack.Dispose();
+        }
+
+        [Fact]
+        public void GrowingBeyondTheLimitThrows()
+        {
+            var ex = Assert.Throws<PdfDocumentFormatException>(() =>
+            {
+                var stack = new OperandStack(new Operand[2]);
+                for (int i = 0; i <= OperandStack.MaxCapacity; i++)
+                {
+                    stack.Push(Operand.Integer(i));
+                }
+            });
+            Assert.Contains("operand stack", ex.Message);
         }
 
         [Fact]

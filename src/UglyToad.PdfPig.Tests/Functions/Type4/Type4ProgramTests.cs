@@ -1,9 +1,23 @@
 namespace UglyToad.PdfPig.Tests.Functions.Type4
 {
+    using UglyToad.PdfPig.Core;
     using UglyToad.PdfPig.Functions.Type4;
 
     public class Type4ProgramTests
     {
+        private static void AssertStepLimit(Action action)
+        {
+            var ex = Assert.Throws<PdfDocumentFormatException>(action);
+            Assert.Contains("steps", ex.Message);
+        }
+
+        private static void Execute(Type4Program program, int input)
+        {
+            var stack = new OperandStack(new Operand[100]);
+            stack.Push(Operand.Integer(input));
+            program.Execute(ref stack);
+        }
+
         private static Operand[] Run(string text)
         {
             Type4Program program = Type4Compiler.Parse(text.Trim());
@@ -202,6 +216,57 @@ namespace UglyToad.PdfPig.Tests.Functions.Type4
 
             Assert.Single(result);
             Assert.Equal(1, result[0].AsInteger);
+        }
+
+        [Fact]
+        public void ProcedureThatLeavesItselfOnTheStackStopsAtTheStepLimit()
+        {
+            // The procedure ends with a copy of itself on top, so the tail of Execute runs it again, without end.
+            AssertStepLimit(() => Run("{ { dup } dup }"));
+        }
+
+        [Fact]
+        public void ProcedureThatCallsItselfThroughIfStopsAtTheStepLimit()
+        {
+            AssertStepLimit(() => Run("{ { dup true exch if } dup true exch if }"));
+        }
+
+        [Fact]
+        public void RecursionThatEndsTooLateStopsAtTheStepLimit()
+        {
+            // The procedure counts a depth down and calls itself twice per level through 'if': 2^18 - 1 calls, but a call
+            // depth of only 18, so it is the number of steps that has to be bounded.
+            const string body = "dup 0 gt { 1 sub 1 index 1 index true 2 index if pop pop 1 index 1 index true 2 index if pop pop } if";
+
+            AssertStepLimit(() => Run("{ { " + body + " } 17 1 index 1 index true 2 index if pop pop pop pop }"));
+        }
+
+        [Fact]
+        public void ProgramThatExceededTheStepLimitFailsAtOnceAfterwards()
+        {
+            // Without end for input 0, done at once for input 1.
+            Type4Program program = Type4Compiler.Parse("{ 0 eq { { dup } dup } if }");
+
+            Execute(program, 1);
+            AssertStepLimit(() => Execute(program, 0));
+            AssertStepLimit(() => Execute(program, 1));
+        }
+
+        [Fact]
+        public void CopyBeyondTheStackLimitThrows()
+        {
+            // Each copy doubles the stack.
+            var ex = Assert.Throws<PdfDocumentFormatException>(() => Run("1" + string.Concat(Enumerable.Repeat(" 2147483647 copy", 10))));
+            Assert.Contains("operand stack", ex.Message);
+        }
+
+        [Fact]
+        public void RollCountsTheOperandsItMovesTowardsTheStepLimit()
+        {
+            // 2,000 rolls of 512 operands: a few thousand instructions, but over a million operands moved.
+            string fill = "1" + string.Concat(Enumerable.Repeat(" 2147483647 copy", 9));
+
+            AssertStepLimit(() => Run(fill + string.Concat(Enumerable.Repeat(" 512 1 roll", 2000))));
         }
     }
 }
