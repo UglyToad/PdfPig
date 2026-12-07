@@ -3,6 +3,7 @@
     using UglyToad.PdfPig.Content;
     using UglyToad.PdfPig.DocumentLayoutAnalysis.WordExtractor;
     using UglyToad.PdfPig.Graphics.Colors;
+    using UglyToad.PdfPig.Images;
 
     public class ColorSpaceTests
     {
@@ -168,6 +169,44 @@
 
                 File.WriteAllBytes(Path.Combine(OutputFolder, "MOZILLA-3136-0_9_separation.png"), png9);
             }
+        }
+
+        [Fact]
+        public void SeparationImageCacheIsNotSizedByPixelCount()
+        {
+            const int width = 1000;
+            const int height = 100;
+            const string content = "q 1000 0 0 100 0 0 cm /Im Do Q";
+
+            // Every tint once, then tint 0. Hex because BuildPdf writes ASCII.
+            var samples = new byte[width * height];
+            for (var i = 0; i < 256; i++)
+            {
+                samples[i] = (byte)i;
+            }
+
+            var hex = BitConverter.ToString(samples).Replace("-", string.Empty);
+
+            var pdf = IntegrationHelpers.BuildPdf(
+                "<< /Type /Catalog /Pages 2 0 R >>",
+                "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+                $"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {width} {height}] /Resources << /XObject << /Im 5 0 R >> >> /Contents 4 0 R >>",
+                $"<< /Length {content.Length} >>\nstream\n{content}\nendstream",
+                $"<< /Type /XObject /Subtype /Image /Width {width} /Height {height} /BitsPerComponent 8 /ColorSpace [/Separation /Spot /DeviceGray << /FunctionType 2 /Domain [0 1] /C0 [1] /C1 [0] /N 1 >>] /Filter /ASCIIHexDecode /Length {hex.Length} >>\nstream\n{hex}\nendstream");
+
+            using var document = PdfDocument.Open(pdf);
+            var image = Assert.Single(document.GetPage(1).GetImages());
+            Assert.True(image.TryGetBytesAsMemory(out var memory));
+
+#if NET
+            var allocatedBefore = GC.GetAllocatedBytesForCurrentThread();
+#endif
+            var converted = ColorSpaceDetailsByteConverter.Convert(image.ColorSpaceDetails!, memory.Span, 8, width, height);
+#if NET
+            // 100 kB for the converted bytes
+            Assert.InRange(GC.GetAllocatedBytesForCurrentThread() - allocatedBefore, 0L, 2L * width * height);
+#endif
+            Assert.Equal(samples.Select(s => (byte)(255 - s)), converted.ToArray());
         }
 
         [Fact]

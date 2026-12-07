@@ -3,7 +3,6 @@
     using Core;
     using System;
     using System.Collections.Concurrent;
-    using System.Collections.Generic;
     using Functions;
     using Tokens;
 
@@ -109,14 +108,16 @@
         /// <inheritdoc/>
         internal override Span<byte> Transform(Span<byte> values, RenderingIntent intent)
         {
-            var colorCache = new Dictionary<byte, double[]>(values.Length);
+            // Indexed by the tint byte
+            var colorCache = new double[]?[256];
             var transformed = new byte[values.Length * BaseNumberOfColorComponents];
             int k = 0;
 
             for (var i = 0; i < values.Length; ++i)
             {
                 byte b = values[i];
-                if (!colorCache.TryGetValue(b, out double[]? colors))
+                var colors = colorCache[b];
+                if (colors is null)
                 {
                     colors = Process([b / 255.0], intent);
                     colorCache[b] = colors;

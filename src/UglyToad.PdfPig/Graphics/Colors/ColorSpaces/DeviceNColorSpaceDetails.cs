@@ -13,6 +13,9 @@
     /// </summary>
     public sealed class DeviceNColorSpaceDetails : ColorSpaceDetails
     {
+        // Bounds the memory of the cache in Transform for images with many colours
+        private const int MaxCachedColors = 65536;
+
         private readonly ConcurrentDictionary<TintKey, IColor> cache = new(TintKeyEqualityComparer.Instance);
 
 #if NET9_0_OR_GREATER
@@ -135,26 +138,99 @@
         /// <inheritdoc/>
         internal override Span<byte> Transform(Span<byte> decoded, RenderingIntent intent)
         {
-            // This is cached locally
-            var transformCache = new Dictionary<int, double[]>();
+            if (NumberOfColorComponents == 1)
+            {
+                return TransformOneComponent(decoded, intent);
+            }
+
+            // This is cached locally, keyed on all the component bytes as in PDFBox's
+            // PDDeviceN.toRGBWithTintTransform. Up to eight of them are packed into a ulong.
+            var packedCache = NumberOfColorComponents <= 8 ? new Dictionary<ulong, double[]>(PackedComponentsComparer.Instance) : null;
+            var bytesCache = packedCache is null ? new Dictionary<byte[], double[]>(ComponentBytesComparer.Instance) : null;
+            byte[]? key = null;
+            double[]? colors = null;
+            Span<byte> previous = default;
             var transformed = new byte[decoded.Length * BaseNumberOfColorComponents / NumberOfColorComponents];
             int k = 0;
 
             for (var i = 0; i < decoded.Length; i += NumberOfColorComponents)
             {
-                int key = 0;
-                var comps = new double[NumberOfColorComponents];
-                for (int n = 0; n < NumberOfColorComponents; n++)
+                var pixel = decoded.Slice(i, NumberOfColorComponents);
+
+                // Reuse the colour while pixels repeat, as MuPDF's memoize_nospots does
+                if (colors is null || !pixel.SequenceEqual(previous))
                 {
-                    byte b = decoded[i + n];
-                    key = (key * 31) ^ b;
-                    comps[n] = b / 255.0;
+                    if (packedCache is not null)
+                    {
+                        ulong packed = 0;
+                        foreach (var b in pixel)
+                        {
+                            packed = (packed << 8) | b;
+                        }
+
+                        if (!packedCache.TryGetValue(packed, out colors))
+                        {
+                            var comps = new double[NumberOfColorComponents];
+                            DecodeRawComponents(pixel, comps);
+                            colors = Process(comps, intent);
+
+                            if (packedCache.Count >= MaxCachedColors)
+                            {
+                                packedCache.Clear();
+                            }
+
+                            packedCache[packed] = colors;
+                        }
+                    }
+                    else
+                    {
+                        key ??= new byte[NumberOfColorComponents];
+                        pixel.CopyTo(key);
+
+                        if (!bytesCache!.TryGetValue(key, out colors))
+                        {
+                            var comps = new double[NumberOfColorComponents];
+                            DecodeRawComponents(pixel, comps);
+                            colors = Process(comps, intent);
+
+                            if (bytesCache.Count >= MaxCachedColors)
+                            {
+                                bytesCache.Clear();
+                            }
+
+                            bytesCache[key] = colors;
+
+                            // The cache keeps key, so the next pixel needs a buffer of its own
+                            key = null;
+                        }
+                    }
+
+                    previous = pixel;
                 }
 
-                if (!transformCache.TryGetValue(key, out double[]? colors))
+                for (int c = 0; c < colors.Length; c++)
                 {
-                    colors = Process(comps, intent);
-                    transformCache[key] = colors;
+                    transformed[k++] = ConvertToByte(colors[c]);
+                }
+            }
+
+            return transformed;
+        }
+
+        private Span<byte> TransformOneComponent(Span<byte> decoded, RenderingIntent intent)
+        {
+            // Indexed by the component byte, as for Separation
+            var colorCache = new double[]?[256];
+            var transformed = new byte[decoded.Length * BaseNumberOfColorComponents];
+            int k = 0;
+
+            foreach (var b in decoded)
+            {
+                var colors = colorCache[b];
+                if (colors is null)
+                {
+                    colors = Process([b / 255.0], intent);
+                    colorCache[b] = colors;
                 }
 
                 for (int c = 0; c < colors.Length; c++)
@@ -182,6 +258,43 @@
             out double r, out double g, out double b)
         {
             TintColorSpaceDetailsHelper.GetRgbViaTint(TintFunction, AlternateColorSpace, values, intent, out r, out g, out b);
+        }
+
+        private sealed class PackedComponentsComparer : IEqualityComparer<ulong>
+        {
+            public static readonly PackedComponentsComparer Instance = new PackedComponentsComparer();
+
+            public bool Equals(ulong x, ulong y)
+            {
+                return x == y;
+            }
+
+            public int GetHashCode(ulong obj)
+            {
+                // Randomized hashing for the 64-bit key
+                return HashCode.Combine((uint)obj, (uint)(obj >> 32));
+            }
+        }
+
+        private sealed class ComponentBytesComparer : IEqualityComparer<byte[]>
+        {
+            public static readonly ComponentBytesComparer Instance = new ComponentBytesComparer();
+
+            public bool Equals(byte[]? x, byte[]? y)
+            {
+                return x.AsSpan().SequenceEqual(y);
+            }
+
+            public int GetHashCode(byte[] obj)
+            {
+                var hash = new HashCode();
+                foreach (var b in obj)
+                {
+                    hash.Add(b);
+                }
+
+                return hash.ToHashCode();
+            }
         }
 
         private readonly struct TintKey
