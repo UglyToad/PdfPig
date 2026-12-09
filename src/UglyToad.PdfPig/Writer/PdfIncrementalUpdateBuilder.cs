@@ -2,6 +2,7 @@ namespace UglyToad.PdfPig.Writer
 {
     using System;
     using System.Collections.Generic;
+    using System.Diagnostics.CodeAnalysis;
     using System.Globalization;
     using System.IO;
     using System.Linq;
@@ -87,12 +88,28 @@ namespace UglyToad.PdfPig.Writer
                 throw new ArgumentNullException(nameof(token));
             }
 
-            if (!objects.ContainsKey(reference) && !document.Structure.CrossReferenceTable.ObjectOffsets.ContainsKey(reference))
+            if (!ContainsObject(reference))
             {
                 throw new ArgumentException($"The document does not contain the object {reference}.", nameof(reference));
             }
 
             objects[reference] = token;
+        }
+
+        /// <summary>
+        /// Gets an object as this update has added or replaced it, or else as it is in the document.
+        /// The changes for embedded files are made by <see cref="Build()"/> and are not included.
+        /// </summary>
+        /// <param name="reference">The reference to the object.</param>
+        /// <param name="token">The content of the object, or <see langword="null"/> if it is not found.</param>
+        /// <returns>
+        /// <see langword="true"/> if this update or the cross-reference table of the document has the object and it can be read,
+        /// otherwise <see langword="false"/>.
+        /// </returns>
+        public bool TryGetObject(IndirectReference reference, [NotNullWhen(true)] out IToken? token)
+        {
+            token = ContainsObject(reference) ? GetObject(reference, objects) : null;
+            return token is not null;
         }
 
         /// <summary>
@@ -594,6 +611,11 @@ namespace UglyToad.PdfPig.Writer
                     }
                 }
             }
+        }
+
+        private bool ContainsObject(IndirectReference reference)
+        {
+            return objects.ContainsKey(reference) || document.Structure.CrossReferenceTable.ObjectOffsets.ContainsKey(reference);
         }
 
         /// <summary>
