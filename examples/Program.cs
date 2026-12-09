@@ -79,6 +79,10 @@
                 {13,
                     ("Add an embedded file to an existing document with an incremental update",
                     () => AddEmbeddedFileWithIncrementalUpdate.Run(Path.Combine(filesDirectory, "data.pdf")))
+                },
+                {14,
+                    ("Rotate a page of an existing document with an incremental update",
+                    () => RotatePageWithIncrementalUpdate.Run(Path.Combine(filesDirectory, "data.pdf")))
                 }
             };
 
