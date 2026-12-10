@@ -134,6 +134,53 @@ namespace UglyToad.PdfPig.Tests.Fonts.Simple
         }
 
         [Fact]
+        public void CNumberNamesWithSuffixOrLigatureStayInSequentialRun()
+        {
+            // c98.sc and c102_c105 are cNNN names after AGL normalisation, so codes 1..5 are still a run.
+            var font = Create(Differences((1, "c80"), (2, "c117"), (3, "c98.sc"), (4, "c108"), (5, "c102_c105")));
+
+            Assert.True(font.TryGetUnicode(1, out var p));
+            Assert.Equal("P", p);
+
+            Assert.True(font.TryGetUnicode(3, out var b));
+            Assert.Equal("b", b);
+
+            Assert.True(font.TryGetUnicode(4, out var l));
+            Assert.Equal("l", l);
+
+            Assert.True(font.TryGetUnicode(5, out var fi));
+            Assert.Equal("fi", fi);
+        }
+
+        [Fact]
+        public void SingleCNumberNameIsNotASequentialRun()
+        {
+            var font = Create(Differences((1, "c65"), (2, "B")));
+
+            Assert.False(font.TryGetUnicode(1, out var value));
+            Assert.Null(value);
+
+            Assert.True(font.TryGetUnicode(2, out var b));
+            Assert.Equal("B", b);
+        }
+
+        [Theory]
+        [InlineData("c0")]
+        [InlineData("c00")]
+        [InlineData("c000")]
+        [InlineData("c31")]
+        public void CNumberNamesForControlCharactersAreNotUnicode(string glyphName)
+        {
+            var font = Create(Differences((0, glyphName), (1, "c72")));
+
+            Assert.False(font.TryGetUnicode(0, out var value));
+            Assert.Null(value);
+
+            Assert.True(font.TryGetUnicode(1, out var h));
+            Assert.Equal("H", h);
+        }
+
+        [Fact]
         public void CNumberNamesWithGapsInCodesAreNotUnicode()
         {
             var font = Create(Differences((1, "c80"), (2, "c117"), (4, "c98")));
@@ -195,10 +242,8 @@ namespace UglyToad.PdfPig.Tests.Fonts.Simple
             Assert.Null(value);
         }
 
-        [Theory]
-        [InlineData(Type3CNumberNamesDocument.IndexNamesFontName)]
-        [InlineData(Type3CNumberNamesDocument.IndexCodesFontName)]
-        public void CNumberNamesDocumentTextIsExtracted(string fontName)
+        [Fact]
+        public void CNumberNamesDocumentTextIsExtracted()
         {
             var bytes = Type3CNumberNamesDocument.Build();
 
@@ -208,9 +253,12 @@ namespace UglyToad.PdfPig.Tests.Fonts.Simple
             {
                 var page = document.GetPage(1);
 
-                var text = string.Concat(page.Letters.Where(l => l.FontName == fontName).Select(l => l.Value));
+                foreach (var fontName in new[] { Type3CNumberNamesDocument.IndexNamesFontName, Type3CNumberNamesDocument.IndexCodesFontName })
+                {
+                    var text = string.Concat(page.Letters.Where(l => l.FontName == fontName).Select(l => l.Value));
 
-                Assert.Equal(Type3CNumberNamesDocument.SampleText, text);
+                    Assert.Equal(Type3CNumberNamesDocument.SampleText, text);
+                }
             }
         }
 

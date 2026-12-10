@@ -67,8 +67,8 @@
         /// character codes become a sequential index (1, 2, 3...) and keep the original character in
         /// the name (/c80 /c117 /c98 for "Pub"). Others keep the original character codes and number the
         /// glyph names in order of first use (/c1 /c2 /c3). The first case is recognised by the codes
-        /// carrying cNNN names forming a contiguous run starting at 0 or 1; only then is the number in
-        /// the name taken as the character.
+        /// carrying cNNN names forming a contiguous run of at least two codes starting at 0 or 1; only
+        /// then is the number in the name taken as the character.
         /// </summary>
         private static bool ComputeCNumberNamesAreCharacterCodes(Encoding? encoding)
         {
@@ -82,7 +82,7 @@
             var max = int.MinValue;
             foreach (var pair in encoding.CodeToNameMap)
             {
-                if (!IsCNumberName(pair.Value))
+                if (!IsCNumberGlyphName(pair.Value))
                 {
                     continue;
                 }
@@ -92,7 +92,8 @@
                 max = Math.Max(max, pair.Key);
             }
 
-            return count > 0 && min <= 1 && max - min + 1 == count;
+            // A single code is no evidence of a sequential index.
+            return count >= 2 && min <= 1 && max - min + 1 == count;
         }
 
         private double ComputeDescent()
@@ -157,27 +158,67 @@
                 return null;
             }
 
-            if (!cNumberNamesAreCharacterCodes)
-            {
-                // AGL: only the part before the first period is relevant, then components are split on underscores.
-                var baseName = name!;
-                var dot = baseName.IndexOf('.');
-                if (dot > 0)
-                {
-                    baseName = baseName.Substring(0, dot);
-                }
+            var hasCNumberComponent = HasCNumberComponent(name!);
 
-                foreach (var component in baseName.Split('_'))
-                {
-                    if (IsCNumberName(component))
-                    {
-                        return null;
-                    }
-                }
+            if (hasCNumberComponent && !cNumberNamesAreCharacterCodes)
+            {
+                return null;
             }
 
             var result = GlyphList.AdobeGlyphList.NameToUnicode(name);
-            return string.IsNullOrEmpty(result) ? null : result;
+            if (string.IsNullOrEmpty(result))
+            {
+                return null;
+            }
+
+            // Names such as c0 or c31 would map to C0 control characters, which are not text.
+            if (hasCNumberComponent && result!.Length == 1 && result[0] < ' ')
+            {
+                return null;
+            }
+
+            return result;
+        }
+
+        // AGL: only the part before the first period is relevant, then components are split on underscores.
+        private static string[] GetGlyphNameComponents(string name)
+        {
+            var dot = name.IndexOf('.');
+            var baseName = dot > 0 ? name.Substring(0, dot) : name;
+            return baseName.Split('_');
+        }
+
+        // True when any component of the glyph name is a cNNN name, e.g. c65, c65.alt or a_c66.
+        private static bool HasCNumberComponent(string name)
+        {
+            foreach (var component in GetGlyphNameComponents(name))
+            {
+                if (IsCNumberName(component))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        // True when every component of the glyph name is a cNNN name, e.g. c98, c98.sc or c102_c105.
+        private static bool IsCNumberGlyphName(string? name)
+        {
+            if (string.IsNullOrEmpty(name))
+            {
+                return false;
+            }
+
+            foreach (var component in GetGlyphNameComponents(name!))
+            {
+                if (!IsCNumberName(component))
+                {
+                    return false;
+                }
+            }
+
+            return true;
         }
 
         // Matches "c" or "C" followed by decimal digits, e.g. c1 or C117.
