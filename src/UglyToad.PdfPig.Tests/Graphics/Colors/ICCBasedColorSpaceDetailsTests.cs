@@ -903,8 +903,7 @@
         [Fact]
         public void ATrailingPartialPixel_IsNotHandedToTheProfileTransform()
         {
-            // pixelCount truncates, so a sample run that does not divide into whole pixels - which the
-            // stride padding in ColorSpaceDetailsByteConverter.Convert can leave behind - used to be passed
+            // pixelCount truncates, so a sample run that does not divide into whole pixels used to be passed
             // whole against a destination sized for the pixels that fit. A transform holding to its
             // contract then throws, quietly demoting the entire image to the alternate.
             var details = WithTransform(4, DeviceCmykColorSpaceDetails.Instance, new PixelContractTransform(4));

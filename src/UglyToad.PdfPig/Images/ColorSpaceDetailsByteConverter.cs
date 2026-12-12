@@ -1,6 +1,7 @@
 ﻿namespace UglyToad.PdfPig.Images
 {
     using Content;
+    using Filters;
     using Graphics.Colors;
     using System;
     using System.Collections.Generic;
@@ -17,6 +18,9 @@
         /// change the data but for <see cref="ColorSpace.Indexed"/> it will convert the bytes which are indexes into the
         /// real pixel data into the real pixel data.
         /// </summary>
+        /// <remarks>
+        /// Reads the data as the overload with a Decode array does; see its remarks.
+        /// </remarks>
         public static Span<byte> Convert(ColorSpaceDetails details, Span<byte> decoded, int bitsPerComponent, int imageWidth, int imageHeight)
         {
             return Convert(details, decoded, bitsPerComponent, imageWidth, imageHeight, null, RenderingIntent.RelativeColorimetric);
@@ -35,6 +39,11 @@
         /// The bytes in <paramref name="decoded"/> are left as they are. The result may share memory with
         /// <paramref name="decoded"/>, for instance when nothing needs converting.
         /// </para>
+        /// <para>
+        /// Samples after the last row are left out. If the data ends early but holds at least half of the image's
+        /// samples, the missing samples are 0. With less, the result is empty, as it is for an image without samples
+        /// or with more samples than an array holds.
+        /// </para>
         /// </remarks>
         public static Span<byte> Convert(ColorSpaceDetails details, Span<byte> decoded, int bitsPerComponent, int imageWidth, int imageHeight,
             IReadOnlyList<double>? decode, RenderingIntent intent)
@@ -49,6 +58,21 @@
                 return decoded;
             }
 
+            var numberOfComponents = details.NumberOfColorComponents;
+            if (imageWidth <= 0 || imageHeight <= 0 || numberOfComponents <= 0)
+            {
+                return [];
+            }
+
+            // An image with more samples than an array holds cannot be converted.
+            var samplesPerRow = (long)imageWidth * numberOfComponents;
+            if (samplesPerRow > DecodeBuffer.MaximumCapacity || samplesPerRow * imageHeight > DecodeBuffer.MaximumCapacity)
+            {
+                return [];
+            }
+
+            var size = (int)(samplesPerRow * imageHeight);
+
             // The caller's bytes are usually the image's own, which TryGetBytesAsMemory returns again on every
             // call, so they are only read. Once a step has written the samples to a buffer of its own, the steps
             // after it can work in place.
@@ -57,26 +81,30 @@
             if (bitsPerComponent != 8)
             {
                 // Unpack components such that they occupy one byte each
-                decoded = UnpackComponents(decoded, bitsPerComponent, imageWidth * details.NumberOfColorComponents, imageHeight);
+                decoded = UnpackComponents(decoded, bitsPerComponent, (int)samplesPerRow, imageHeight);
                 ownsBuffer = true;
             }
 
-            // Remove padding bytes when the stride width differs from the image width
-            var bytesPerPixel = details.NumberOfColorComponents;
-            var strideWidth = decoded.Length / imageHeight / bytesPerPixel;
-            if (strideWidth != imageWidth)
+            if (decoded.Length > size)
             {
-                if (bytesPerPixel > 1 && imageWidth * imageHeight * bytesPerPixel < decoded.Length)
+                // Rows of 8 or 16 bits a sample have no padding (ISO 32000-1, 8.9.3), so as in PDFBox, MuPDF and
+                // poppler the data after the last row is left out, see https://github.com/UglyToad/PdfPig/issues/1183
+                decoded = decoded.Slice(0, size);
+            }
+            else if (decoded.Length < size)
+            {
+                // The data ends early, see PDFBOX-492-4.jar-8.pdf, page 2. As in MuPDF, and PDFBox at 8 bits a sample,
+                // the missing samples are 0, but only when at least half of the samples are there, so the buffer holds
+                // at most twice the samples in the data.
+                if (2L * decoded.Length < size)
                 {
-                    // Fixed thanks to / see discussion at https://github.com/UglyToad/PdfPig/issues/1183
-                    // Unclear what should be done here, we assume we can just remove the trailing bytes
-                    decoded = decoded.Slice(0, imageWidth * imageHeight * bytesPerPixel);
+                    return [];
                 }
-                else
-                {
-                    decoded = RemoveStridePadding(decoded, ownsBuffer, strideWidth, imageWidth, imageHeight, bytesPerPixel);
-                    ownsBuffer = true;
-                }
+
+                var padded = new byte[size];
+                decoded.CopyTo(padded);
+                decoded = padded;
+                ownsBuffer = true;
             }
 
             decoded = ApplyDecode(decoded, ref ownsBuffer, details, decode, bitsPerComponent);
@@ -216,19 +244,31 @@
                 throw new ArgumentOutOfRangeException(nameof(bitsPerComponent), bitsPerComponent, "Must be 1, 2, 4, 8 or 16.");
             }
 
-            // Each row starts on a byte boundary (ISO 32000-1, 8.9.3). Rows past the image's height are left out.
-            int rowLength = (samplesPerRow * bitsPerComponent + 7) / 8;
+            // Each row starts on a byte boundary (ISO 32000-1, 8.9.3). Rows past the image's height are left out,
+            // and a row that ends early holds only the samples of its bytes.
+            int rowLength = (int)((((long)samplesPerRow * bitsPerComponent) + 7) / 8);
             if (rowLength <= 0)
             {
                 return [];
             }
 
-            rows = Math.Min(rows, (input.Length + rowLength - 1) / rowLength);
+            int fullRows = input.Length / rowLength;
+            int rest = input.Length % rowLength;
+            int samples;
+            if (fullRows >= rows)
+            {
+                samples = rows * samplesPerRow;
+            }
+            else
+            {
+                samples = (fullRows * samplesPerRow) + (rest * (8 / bitsPerComponent));
+                rows = rest == 0 ? fullRows : fullRows + 1;
+            }
 
             int end = 8 - bitsPerComponent;
 
             // The padding bits at the end of a row unpack into the start of the next row, which then writes over them.
-            Span<byte> unpacked = new byte[(rows * samplesPerRow) + (8 / bitsPerComponent)];
+            Span<byte> unpacked = new byte[samples + (8 / bitsPerComponent)];
 
             int right = (int)Math.Pow(2, bitsPerComponent) - 1;
 
@@ -244,24 +284,7 @@
                 }
             }
 
-            return unpacked.Slice(0, rows * samplesPerRow);
-        }
-
-        private static Span<byte> RemoveStridePadding(Span<byte> input, bool inPlace, int strideWidth, int imageWidth, int imageHeight, int multiplier)
-        {
-            int size = imageWidth * imageHeight * multiplier;
-            // Rows only move towards the start, so with inPlace they can be moved within input.
-            Span<byte> result = inPlace && size < input.Length ? input.Slice(0, size) : new byte[size];
-            // See PDFBOX-492-4.jar-8.pdf, page 2 for size > input.Length
-
-            for (int y = 0; y < imageHeight; y++)
-            {
-                int sourceIndex = y * strideWidth;
-                int targetIndex = y * imageWidth;
-                input.Slice(sourceIndex, imageWidth).CopyTo(result.Slice(targetIndex, imageWidth));
-            }
-
-            return result;
+            return unpacked.Slice(0, samples);
         }
     }
 }
