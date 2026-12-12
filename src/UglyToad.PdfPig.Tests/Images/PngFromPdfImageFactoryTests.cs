@@ -388,6 +388,43 @@
             Assert.False(image.TryGetPng(out _));
         }
 
+        [Fact]
+        public void LargeDimensionsDoNotWrapAroundInTheSizeCheck()
+        {
+            // 2^29 by 8 samples are 2^32, which is 0 in an int.
+            var image = new TestPdfImage
+            {
+                ColorSpaceDetails = DeviceGrayColorSpaceDetails.Instance,
+                WidthInSamples = 1 << 29,
+                HeightInSamples = 8
+            };
+
+            Assert.False(PngFromPdfImageFactory.IsCorrectlySized(image, []));
+        }
+
+        [Fact]
+        public void NoSoftMaskFromLessThanHalfOfItsSamples()
+        {
+            // As for the image itself, less than half of the samples give none, so the image goes without its mask.
+            var image = new TestPdfImage
+            {
+                ColorSpaceDetails = DeviceGrayColorSpaceDetails.Instance,
+                DecodedBytes = new byte[] { 10, 20, 30, 40 },
+                WidthInSamples = 2,
+                HeightInSamples = 2,
+                MaskImage = new TestPdfImage
+                {
+                    ColorSpaceDetails = DeviceGrayColorSpaceDetails.Instance,
+                    DecodedBytes = new byte[] { 255 },
+                    WidthInSamples = 2,
+                    HeightInSamples = 2
+                }
+            };
+
+            Assert.True(PngFromPdfImageFactory.TryGenerate(image, out var bytes));
+            Assert.False(Png.Open(bytes).HasAlphaChannel);
+        }
+
         private static byte FromCmyk(byte color, byte black) => (byte)(255 * (1 - (color / 255d)) * (1 - (black / 255d)));
 
         private static byte[] RandomBytes(int length, int seed)
