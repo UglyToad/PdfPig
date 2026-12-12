@@ -1,10 +1,12 @@
 ﻿namespace UglyToad.PdfPig.Encryption
 {
     using System;
+    using System.Collections.Generic;
     using System.Linq;
     using Core;
     using System.Diagnostics;
     using System.Threading;
+    using Parser.Parts;
     using Tokenization.Scanner;
     using Tokens;
     using Util;
@@ -17,7 +19,9 @@
             {
                 throw new ArgumentNullException(nameof(encryptionDictionary));
             }
-            
+
+            encryptionDictionary = ResolveCryptFilters(encryptionDictionary, tokenScanner);
+
             var filter = encryptionDictionary.Get<NameToken>(NameToken.Filter, tokenScanner);
 
             var code = EncryptionAlgorithmCode.Unrecognized;
@@ -92,6 +96,29 @@
                 access, 
                 encryptionDictionary,
                 encryptMetadata?.Data ?? true);
+        }
+
+        /// <summary>
+        /// The /CF dictionary and each crypt filter in it may be indirect objects. <see cref="EncryptionDictionary"/>
+        /// and <see cref="CryptHandler"/> read them without a token scanner, so they are resolved here.
+        /// </summary>
+        private static DictionaryToken ResolveCryptFilters(DictionaryToken encryptionDictionary, IPdfTokenScanner tokenScanner)
+        {
+            if (!encryptionDictionary.TryGet(NameToken.Cf, tokenScanner, out DictionaryToken? cryptFilters))
+            {
+                return encryptionDictionary;
+            }
+
+            var resolvedFilters = new Dictionary<string, IToken>(cryptFilters.Data.Count);
+
+            foreach (var pair in cryptFilters.Data)
+            {
+                resolvedFilters[pair.Key] = DirectObjectFinder.TryGet(pair.Value, tokenScanner, out DictionaryToken? cryptFilter)
+                    ? cryptFilter
+                    : pair.Value;
+            }
+
+            return encryptionDictionary.With(NameToken.Cf, DictionaryToken.With(resolvedFilters));
         }
 
         private static byte[]? GetEncryptionBytesOrDefault(DictionaryToken encryptionDictionary, IPdfTokenScanner tokenScanner, bool isUser)
