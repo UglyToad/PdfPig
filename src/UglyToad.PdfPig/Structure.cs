@@ -1,6 +1,7 @@
 ﻿namespace UglyToad.PdfPig
 {
     using System;
+    using System.Collections.Generic;
     using Content;
     using Core;
     using CrossReference;
@@ -81,6 +82,35 @@
                     ? CrossReferenceTable.Parts.Last().Offset
                     : CrossReferenceTable.Parts[0].Offset;
             }
+        }
+
+        /// <summary>
+        /// Enumerates a dictionary, dictionary object or reference to one, including the root, in breadth-first order.
+        /// Children retain array order. Shared indirect nodes and inline entries of shared indirect arrays use the
+        /// first accepted path. Rules with deferParentedFields enabled (including AcroForm) defer Fields entries
+        /// with a Parent entry until after the ordinary traversal. A PDF null or undefined root yields no nodes.
+        /// Inheritance starts at the supplied root. To retain the
+        /// context of a previously visited node, use <see cref="PdfTreeNode.EnumerateSubtree"/>.
+        /// Enumerate and read values while the document is open.
+        /// </summary>
+        public IEnumerable<PdfTreeNode> EnumerateTree(IToken root, PdfTreeRules rules)
+        {
+            if (root is null)
+            {
+                throw new ArgumentNullException(nameof(root));
+            }
+            if (rules is null)
+            {
+                throw new ArgumentNullException(nameof(rules));
+            }
+
+            var resolved = DirectObjectFinder.Resolve(root, TokenScanner, out var reference);
+            return resolved switch
+            {
+                NullToken => Array.Empty<PdfTreeNode>(),
+                DictionaryToken dictionary => new PdfTreeNode(this, rules, dictionary, reference).EnumerateSubtree(),
+                _ => throw new PdfDocumentFormatException("Expected a dictionary as a tree node.")
+            };
         }
 
         /// <summary>
