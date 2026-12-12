@@ -350,7 +350,7 @@ The fields can be accessed using the `AcroForm`'s `Fields` property. Since the f
 
 Please note the forms are readonly and values cannot be changed or added using PdfPig.
 
-To read the original field dictionaries, enumerate the form tree from the catalog entry. A PDF null or undefined root yields no nodes. Otherwise the traversal includes the root and visits children in breadth-first order. The AcroForm rules defer entries in `/Fields` that declare `/Parent` so that a field listed twice can inherit through its parent. Custom rules can enable this with `deferParentedFields: true`.
+To read the original field dictionaries, enumerate the form tree from the catalog entry. A PDF null or undefined root yields no nodes. Otherwise the traversal includes the root and visits children in breadth-first order. The AcroForm rules defer entries in `/Fields` that declare `/Parent` so that a field listed twice can inherit through its parent.
 
 ```cs
 var structure = document.Structure;

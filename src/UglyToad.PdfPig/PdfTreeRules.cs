@@ -39,10 +39,14 @@ namespace UglyToad.PdfPig
         /// <param name="getChildrenKey">Selects the child array key from the original node dictionary, or null for a leaf.</param>
         /// <param name="inheritableKeys">Entries for which a missing value is looked up in the nearest ancestor.</param>
         /// <param name="isChild">Optional filter applied to each child before it is visited.</param>
-        /// <param name="deferParentedFields">Visit entries in a Fields array that declare Parent after the ordinary
-        /// traversal, so duplicate entries can inherit through their parent. Enabled by the AcroForm rules.</param>
         public PdfTreeRules(Func<DictionaryToken, NameToken?> getChildrenKey,
-            IEnumerable<NameToken>? inheritableKeys = null, ChildFilter? isChild = null, bool deferParentedFields = false)
+            IEnumerable<NameToken>? inheritableKeys = null, ChildFilter? isChild = null)
+            : this(getChildrenKey, inheritableKeys, isChild, deferParentedFields: false)
+        {
+        }
+
+        internal PdfTreeRules(Func<DictionaryToken, NameToken?> getChildrenKey,
+            IEnumerable<NameToken>? inheritableKeys, ChildFilter? isChild, bool deferParentedFields)
         {
             GetChildrenKey = getChildrenKey ?? throw new ArgumentNullException(nameof(getChildrenKey));
             this.inheritableKeys = inheritableKeys is null ? [] : new HashSet<NameToken>(inheritableKeys);

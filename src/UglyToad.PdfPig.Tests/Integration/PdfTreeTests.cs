@@ -162,7 +162,7 @@ namespace UglyToad.PdfPig.Tests.Integration
         {
             var rules = useCustomRules
                 ? new PdfTreeRules(d => d.ContainsKey(NameToken.Fields) ? NameToken.Fields : NameToken.Kids,
-                    [NameToken.Ft, NameToken.Opt], deferParentedFields: true)
+                    [NameToken.Ft, NameToken.Opt], isChild: null, deferParentedFields: true)
                 : PdfTreeRules.AcroForm;
             using var document = OpenTree("<< /Fields [6 0 R 7 0 R 5 0 R] >>",
                 "<< /FT /Btn /Opt [(export)] /Kids [6 0 R] >>",
