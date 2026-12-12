@@ -3,7 +3,6 @@
     using System.Diagnostics.CodeAnalysis;
     using Content;
     using Graphics.Colors;
-    using Core;
 
     internal static class PngFromPdfImageFactory
     {
@@ -50,22 +49,12 @@
             return false;
         }
 
-        private static bool IsCorrectlySized(IPdfImage image, ReadOnlySpan<byte> bytesPure)
+        internal static bool IsCorrectlySized(IPdfImage image, ReadOnlySpan<byte> bytesPure)
         {
+            // Convert leaves out the data after the last row, an end-of-line marker (ISO 32000-1, 7.3.8.2) included.
             var numberOfComponents = image.ColorSpaceDetails!.BaseNumberOfColorComponents;
-            var requiredSize = (image.WidthInSamples * image.HeightInSamples * numberOfComponents);
 
-            var actualSize = bytesPure.Length;
-
-            return bytesPure.Length == requiredSize ||
-                // Spec, p. 37: "...error if the stream contains too much data, with the exception that
-                // there may be an extra end-of-line marker..."
-                (actualSize == requiredSize + 1 && bytesPure[actualSize - 1] == ReadHelper.AsciiLineFeed) ||
-                (actualSize == requiredSize + 1 && bytesPure[actualSize - 1] == ReadHelper.AsciiCarriageReturn) ||
-                // The combination of a CARRIAGE RETURN followed immediately by a LINE FEED is treated as one EOL marker.
-                (actualSize == requiredSize + 2 &&
-                    bytesPure[actualSize - 2] == ReadHelper.AsciiCarriageReturn &&
-                    bytesPure[actualSize - 1] == ReadHelper.AsciiLineFeed);
+            return bytesPure.Length == (long)image.WidthInSamples * image.HeightInSamples * numberOfComponents;
         }
 
         public static bool TryGenerate(IPdfImage image, [NotNullWhen(true)] out byte[]? bytes)
