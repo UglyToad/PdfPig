@@ -120,9 +120,9 @@
         /// </summary>
         internal override void DecodeRawComponents(ReadOnlySpan<byte> raw, Span<double> destination)
         {
-            for (int i = 0; i < raw.Length; i++)
+            for (int i = 0; i < destination.Length; i++)
             {
-                double unit = raw[i] / 255.0;
+                double unit = i < raw.Length ? raw[i] / 255.0 : 0;
                 destination[i] = (i % 3) switch
                 {
                     0 => unit * 100.0,                                            // L*: [0, 100]

@@ -165,13 +165,13 @@
         /// spaces this is [0, 1], which this default implements. Spaces with other native ranges
         /// (e.g. Lab) override this.
         /// </summary>
-        /// <param name="raw">The encoded 8-bit component samples.</param>
-        /// <param name="destination">Receives the decoded component values. Must be at least as long as <paramref name="raw"/>.</param>
+        /// <param name="raw">The encoded 8-bit component samples. A component past its end is decoded from 0.</param>
+        /// <param name="destination">Receives the decoded component values.</param>
         internal virtual void DecodeRawComponents(ReadOnlySpan<byte> raw, Span<double> destination)
         {
-            for (int i = 0; i < raw.Length; i++)
+            for (int i = 0; i < destination.Length; i++)
             {
-                destination[i] = raw[i] / 255.0;
+                destination[i] = i < raw.Length ? raw[i] / 255.0 : 0;
             }
         }
 
