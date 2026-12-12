@@ -1054,6 +1054,23 @@
         }
 
         [Fact]
+        public void IndexedOverALabProfile_ReadsBytesMissingFromTheTableAs0()
+        {
+            var (iccBase, transform) = WithRange(3, DeviceRgbColorSpaceDetails.Instance, range: null!,
+                isLabInput: true);
+
+            // Entry 1 has only its L* byte, so a* and b* decode from 0 to the low ends of their ranges.
+            var indexed = new IndexedColorSpaceDetails(iccBase, hiVal: 1, colorTable: [0x00, 0x80, 0x80, 0xFF]);
+
+            indexed.GetColor([1], RenderingIntent.RelativeColorimetric);
+
+            Assert.NotNull(transform.LastValues);
+            Assert.Equal(100.0, transform.LastValues![0], 6);
+            Assert.Equal(-128.0, transform.LastValues[1], 6);
+            Assert.Equal(-128.0, transform.LastValues[2], 6);
+        }
+
+        [Fact]
         public void IndexedOverAUnitProfile_StillDecodesTableBytesToUnit()
         {
             var (iccBase, transform) = WithRange(4, DeviceCmykColorSpaceDetails.Instance, range: null!);

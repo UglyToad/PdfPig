@@ -100,5 +100,18 @@ namespace UglyToad.PdfPig.Tests.Graphics.Colors
             Assert.Equal(g, b, 12);
             Assert.InRange(r, 0.3, 0.7);
         }
+
+        [Fact]
+        public void GetColor_ShortTable_ReadsMissingBytesAs0()
+        {
+            // Entry 1 has only its L* byte and entry 2 none; the missing bytes decode from 0 to the low ends of
+            // their ranges.
+            var lab = new LabColorSpaceDetails(D50WhitePoint, null, null);
+            var indexed = new IndexedColorSpaceDetails(lab, 2, [0x00, 0x80, 0x80, 0xFF]);
+            var padded = new IndexedColorSpaceDetails(lab, 2, [0x00, 0x80, 0x80, 0xFF, 0x00, 0x00, 0x00, 0x00, 0x00]);
+
+            Assert.Equal(padded.GetColor([1]).ToRGBValues(), indexed.GetColor([1]).ToRGBValues());
+            Assert.Equal(padded.GetColor([2]).ToRGBValues(), indexed.GetColor([2]).ToRGBValues());
+        }
     }
 }

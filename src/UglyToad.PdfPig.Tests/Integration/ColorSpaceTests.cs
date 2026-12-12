@@ -4,6 +4,8 @@
     using UglyToad.PdfPig.DocumentLayoutAnalysis.WordExtractor;
     using UglyToad.PdfPig.Graphics.Colors;
     using UglyToad.PdfPig.Images;
+    using UglyToad.PdfPig.Images.Png;
+    using UglyToad.PdfPig.Logging;
 
     public class ColorSpaceTests
     {
@@ -408,6 +410,203 @@
                 Page page2 = document.GetPage(2);
                 Assert.NotNull(page2);
             }
+        }
+
+        [Theory]
+        [InlineData("/DeviceRGB 3 <FF000000FF000000FF>", "FF0000 00FF00 0000FF 000000")]
+        [InlineData("/DeviceGray 3 <FF8040>", "FFFFFF 808080 404040 000000")]
+        [InlineData("/DeviceRGB 3 (\\377\\000\\000\\000\\377\\000\\000\\000\\377)", "FF0000 00FF00 0000FF 000000")]
+        [InlineData("/DeviceRGB 3 <FF000000FF000000FF80>", "FF0000 00FF00 0000FF 800000")]
+        public void IndexedImageWithShortColorTable(string baseHivalLookup, string expected)
+        {
+            // The table is short and the last sample selects an entry it has none or only one byte of.
+            var pdf = IndexedImagePdf($"[/Indexed {baseHivalLookup}]", 0, 1, 2, 3);
+
+            using var document = PdfDocument.Open(pdf);
+            var image = Assert.Single(document.GetPage(1).GetImages());
+
+            Assert.True(image.TryGetPng(out var bytes));
+            Assert.Equal(expected, FirstRow(bytes));
+        }
+
+        [Theory]
+        [InlineData("256", 255)]
+        [InlineData("300", 255)]
+        [InlineData("-1", 0)]
+        [InlineData("2.9", 2)]
+        public void IndexedHivalIsReadAsAWholeNumberFrom0To255(string hival, byte expected)
+        {
+            // Entry i of the table is (i, 255 - i, 0x80).
+            var table = string.Concat(Enumerable.Range(0, 256).Select(i => $"{i:X2}{255 - i:X2}80"));
+            var pdf = IndexedImagePdf($"[/Indexed /DeviceRGB {hival} <{table}>]", 0, 1, 2, 3);
+
+            using var document = PdfDocument.Open(pdf);
+            var image = Assert.Single(document.GetPage(1).GetImages());
+
+            Assert.Equal(expected, Assert.IsType<IndexedColorSpaceDetails>(image.ColorSpaceDetails).HiVal);
+            Assert.True(image.TryGetPng(out var bytes));
+            var entries = Enumerable.Range(0, 4).Select(i => Math.Min(i, (int)expected));
+            Assert.Equal(string.Join(" ", entries.Select(e => $"{e:X2}{255 - e:X2}80")), FirstRow(bytes));
+        }
+
+        [Fact]
+        public void IndexedHivalNaNIsReadAs0()
+        {
+            // 0e999 is read as NaN.
+            var pdf = IndexedImagePdf("[/Indexed /DeviceRGB 0e999 <>]", 0, 1);
+
+            using var document = PdfDocument.Open(pdf);
+            var image = Assert.Single(document.GetPage(1).GetImages());
+
+            Assert.Equal(0, Assert.IsType<IndexedColorSpaceDetails>(image.ColorSpaceDetails).HiVal);
+            Assert.True(image.TryGetPng(out var bytes));
+            Assert.Equal("000000 000000", FirstRow(bytes));
+        }
+
+        [Fact]
+        public void IndexedFillColorWithShortColorTable()
+        {
+            // The table has entry 0, one byte of entry 1 and nothing of entry 2.
+            const string content = "/CS0 cs 0 sc 0 0 10 10 re f /CS0 cs 1 sc 10 0 10 10 re f /CS0 cs 2 sc 20 0 10 10 re f";
+            var pdf = IntegrationHelpers.BuildPdf(
+                "<< /Type /Catalog /Pages 2 0 R >>",
+                "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+                "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 30 10] /Resources << /ColorSpace << /CS0 [/Indexed /DeviceRGB 2 <00FF0080>] >> >> /Contents 4 0 R >>",
+                $"<< /Length {content.Length} >>\nstream\n{content}\nendstream");
+
+            using var document = PdfDocument.Open(pdf);
+            var paths = document.GetPage(1).Paths;
+
+            Assert.Equal((0d, 1d, 0d), paths[0].FillColor?.ToRGBValues());
+            Assert.Equal((128 / 255d, 0d, 0d), paths[1].FillColor?.ToRGBValues());
+            Assert.Equal((0d, 0d, 0d), paths[2].FillColor?.ToRGBValues());
+        }
+
+        [Fact]
+        public void IndexedColorSpaceWithShortColorTable()
+        {
+            // Entry 1 has one of its three bytes and entry 2 none.
+            var rgb = new IndexedColorSpaceDetails(DeviceRgbColorSpaceDetails.Instance, 2, [0xFF, 0x00, 0x00, 0x80]);
+
+            Assert.Equal(
+                new byte[] { 0xFF, 0x00, 0x00, 0x80, 0x00, 0x00, 0x00, 0x00, 0x00 },
+                ColorSpaceDetailsByteConverter.Convert(rgb, new byte[] { 0, 1, 2 }, 8, 3, 1).ToArray());
+            Assert.Equal((128 / 255d, 0d, 0d), rgb.GetColor([1]).ToRGBValues());
+            rgb.GetRgb([2], out var r, out var g, out var b);
+            Assert.Equal((0d, 0d, 0d), (r, g, b));
+
+            // Four bits per sample, so the grey levels are written over the indices.
+            var gray = new IndexedColorSpaceDetails(DeviceGrayColorSpaceDetails.Instance, 3, [0xFF, 0x80]);
+
+            Assert.Equal(
+                new byte[] { 0xFF, 0x80, 0x00, 0x00 },
+                ColorSpaceDetailsByteConverter.Convert(gray, new byte[] { 0x01, 0x23 }, 4, 4, 1).ToArray());
+        }
+
+        [Theory]
+        [InlineData("/DeviceGray", "FFFFFF 000000")]
+        [InlineData("/DeviceRGB", "FFFFFF 000000")]
+        [InlineData("/DeviceCMYK", "FFFFFF 000000")]
+        [InlineData("[/Lab << /WhitePoint [0.9505 1 1.089] >>]", "FFFFFF 000000")]
+        [InlineData("[/Separation /Spot /DeviceCMYK << /FunctionType 2 /Domain [0 1] /C0 [0 0 0 0] /C1 [0 0 0 1] /N 1 >>]", "000000 FFFFFF")]
+        public void CcittImageColors(string colorSpace, string expected)
+        {
+            // Group 4 data for a white and a black pixel. A CCITT image has one component per pixel: over a
+            // colour space with more it comes out as over DeviceGray, a Separation reads the samples as tints.
+            var pdf = ImagePdf(
+                $"/Width 2 /Height 1 /BitsPerComponent 1 /ColorSpace {colorSpace} /Filter [/ASCIIHexDecode /CCITTFaxDecode] /DecodeParms [null << /K -1 /Columns 2 >>]",
+                0x23, 0xA0, 0x01, 0x00, 0x10);
+
+            using var document = PdfDocument.Open(pdf);
+            var image = Assert.Single(document.GetPage(1).GetImages());
+
+            Assert.True(image.TryGetPng(out var bytes));
+            Assert.Equal(expected, FirstRow(bytes));
+        }
+
+        [Fact]
+        public void CcittImageOverIndexedIsListed()
+        {
+            // A CCITT image is read through a table whose base cannot be Indexed, so here the base is unsupported.
+            var pdf = ImagePdf(
+                "/Width 2 /Height 1 /BitsPerComponent 1 /ColorSpace [/Indexed /DeviceRGB 1 <000000FFFFFF>] /Filter [/ASCIIHexDecode /CCITTFaxDecode] /DecodeParms [null << /K -1 /Columns 2 >>]",
+                0x23, 0xA0, 0x01, 0x00, 0x10);
+
+            using var document = PdfDocument.Open(pdf);
+
+            Assert.Single(document.GetPage(1).GetImages());
+        }
+
+        [Fact]
+        public void IndexedColorSpaceRepairsAreLogged()
+        {
+            Assert.Empty(IndexedImageWarnings("[/Indexed /DeviceRGB 0 <FF0000>]"));
+
+            // One byte more than one entry.
+            Assert.Empty(IndexedImageWarnings("[/Indexed /DeviceRGB 0 <FF000000>]"));
+
+            // 256 entries of 3 bytes.
+            Assert.Empty(IndexedImageWarnings($"[/Indexed /DeviceRGB 255 <{new string('0', 1536)}>]"));
+
+            var warnings = IndexedImageWarnings("[/Indexed /DeviceRGB 300 <FF0000>]");
+            Assert.Contains("The hival of an Indexed colour space is 300 where 0 to 255 is valid; using 255.", warnings);
+            Assert.Contains("The colour table of an Indexed colour space has 3 bytes where 768 are required; the missing bytes are read as 0.", warnings);
+
+            // 0e999 is read as NaN.
+            warnings = IndexedImageWarnings("[/Indexed /DeviceRGB 0e999 <>]");
+            Assert.Contains("The hival of an Indexed colour space is NaN where 0 to 255 is valid; using 0.", warnings);
+            Assert.Contains("The colour table of an Indexed colour space has 0 bytes where 3 are required; the missing bytes are read as 0.", warnings);
+        }
+
+        private static byte[] IndexedImagePdf(string colorSpace, params byte[] samples)
+        {
+            return ImagePdf($"/Width {samples.Length} /Height 1 /BitsPerComponent 8 /ColorSpace {colorSpace} /Filter /ASCIIHexDecode", samples);
+        }
+
+        // The data is written in hex, so the first filter in imageEntries is /ASCIIHexDecode.
+        private static byte[] ImagePdf(string imageEntries, params byte[] data)
+        {
+            const string content = "q 40 0 0 10 0 0 cm /Im1 Do Q";
+            var hex = string.Concat(data.Select(b => $"{b:X2}")) + ">";
+
+            return IntegrationHelpers.BuildPdf(
+                "<< /Type /Catalog /Pages 2 0 R >>",
+                "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+                "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 40 10] /Resources << /XObject << /Im1 5 0 R >> >> /Contents 4 0 R >>",
+                $"<< /Length {content.Length} >>\nstream\n{content}\nendstream",
+                $"<< /Type /XObject /Subtype /Image {imageEntries} /Length {hex.Length} >>\nstream\n{hex}\nendstream");
+        }
+
+        private static string FirstRow(byte[] pngBytes)
+        {
+            var png = Png.Open(pngBytes);
+            return string.Join(" ", Enumerable.Range(0, png.Width).Select(x => png.GetPixel(x, 0)).Select(p => $"{p.R:X2}{p.G:X2}{p.B:X2}"));
+        }
+
+        private static List<string> IndexedImageWarnings(string colorSpace)
+        {
+            var log = new RecordingLog();
+            using (var document = PdfDocument.Open(IndexedImagePdf(colorSpace, 0, 1), new ParsingOptions { Logger = log }))
+            {
+                Assert.Single(document.GetPage(1).GetImages());
+            }
+
+            return log.Warnings;
+        }
+
+        private sealed class RecordingLog : ILog
+        {
+            public List<string> Warnings { get; } = new List<string>();
+
+            public void Debug(string message) { }
+
+            public void Debug(string message, Exception ex) { }
+
+            public void Warn(string message) => Warnings.Add(message);
+
+            public void Error(string message) { }
+
+            public void Error(string message, Exception ex) { }
         }
     }
 }

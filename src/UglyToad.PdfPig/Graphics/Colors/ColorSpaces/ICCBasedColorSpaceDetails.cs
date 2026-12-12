@@ -332,11 +332,12 @@
                 return;
             }
 
-            for (int i = 0; i < raw.Length; i++)
+            for (int i = 0; i < destination.Length; i++)
             {
                 int c = 2 * (i % NumberOfColorComponents);
                 double min = profileRanges[c];
-                destination[i] = min + (raw[i] / 255.0) * (profileRanges[c + 1] - min);
+                double unit = i < raw.Length ? raw[i] / 255.0 : 0;
+                destination[i] = min + unit * (profileRanges[c + 1] - min);
             }
         }
 
