@@ -512,7 +512,7 @@ namespace UglyToad.PdfPig.Writer
                 using var reader = XmlReader.Create(stream, new XmlReaderSettings { DtdProcessing = DtdProcessing.Ignore, XmlResolver = null });
                 xml = XDocument.Load(reader);
             }
-            catch (Exception)
+            catch (Exception ex) when (!ex.IsInputStreamFailure())
             {
                 // Metadata that cannot be decoded or is not XML states no part. The filters throw various exceptions for damaged data.
                 return null;

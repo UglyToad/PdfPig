@@ -57,7 +57,7 @@ namespace UglyToad.PdfPig.Parser.Parts
                     reference = nestedReferenceToken;
                 }
             }
-            catch
+            catch (Exception ex) when (!ex.IsInputStreamFailure())
             {
                 return false;
             }

@@ -7,6 +7,11 @@
     /// <summary>
     /// Input bytes from a stream.
     /// </summary>
+    /// <remarks>
+    /// An exception thrown by the stream, such as a network stream whose connection resets, reaches the caller
+    /// unchanged but marked in its <see cref="Exception.Data"/>: it is not malformed content, so the parser does
+    /// not recover from it, even with lenient parsing.
+    /// </remarks>
     public sealed class StreamInputBytes : IInputBytes
     {
         private readonly Stream stream;
@@ -16,13 +21,39 @@
         private bool isAtEnd;
 
         /// <inheritdoc />
-        public long CurrentOffset => peekByte.HasValue ? stream.Position - 1 : stream.Position;
+        public long CurrentOffset
+        {
+            get
+            {
+                try
+                {
+                    return peekByte.HasValue ? stream.Position - 1 : stream.Position;
+                }
+                catch (Exception ex) when (MarkAsStreamFailure(ex))
+                {
+                    throw;
+                }
+            }
+        }
 
         /// <inheritdoc />
         public byte CurrentByte { get; private set; }
 
         /// <inheritdoc />
-        public long Length => stream.Length;
+        public long Length
+        {
+            get
+            {
+                try
+                {
+                    return stream.Length;
+                }
+                catch (Exception ex) when (MarkAsStreamFailure(ex))
+                {
+                    throw;
+                }
+            }
+        }
 
         /// <summary>
         /// Create a new <see cref="StreamInputBytes"/>.
@@ -53,38 +84,52 @@
         /// <inheritdoc />
         public bool MoveNext()
         {
-            var b = peekByte ?? stream.ReadByte();
-            peekByte = null;
-
-            if (b == -1)
+            try
             {
-                isAtEnd = true;
-                CurrentByte = 0;
-                return false;
-            }
+                var b = peekByte ?? stream.ReadByte();
+                peekByte = null;
 
-            CurrentByte = (byte) b;
-            return true;
+                if (b == -1)
+                {
+                    isAtEnd = true;
+                    CurrentByte = 0;
+                    return false;
+                }
+
+                CurrentByte = (byte) b;
+                return true;
+            }
+            catch (Exception ex) when (MarkAsStreamFailure(ex))
+            {
+                throw;
+            }
         }
 
         /// <inheritdoc />
         public byte? Peek()
         {
-            if (!peekByte.HasValue)
+            try
             {
-                var v = stream.ReadByte();
+                if (!peekByte.HasValue)
+                {
+                    var v = stream.ReadByte();
 
-                if (v >= 0)
-                {
-                    peekByte = (byte)v;
+                    if (v >= 0)
+                    {
+                        peekByte = (byte)v;
+                    }
+                    else
+                    {
+                        return null;
+                    }
                 }
-                else
-                {
-                    return null;
-                }
+
+                return peekByte;
             }
-
-            return peekByte;
+            catch (Exception ex) when (MarkAsStreamFailure(ex))
+            {
+                throw;
+            }
         }
 
         /// <inheritdoc />
@@ -99,15 +144,22 @@
             isAtEnd = false;
             peekByte = null;
 
-            if (position == 0)
+            try
             {
-                stream.Seek(0, SeekOrigin.Begin);
-                CurrentByte = 0;
+                if (position == 0)
+                {
+                    stream.Seek(0, SeekOrigin.Begin);
+                    CurrentByte = 0;
+                }
+                else
+                {
+                    stream.Position = position - 1;
+                    MoveNext();
+                }
             }
-            else
+            catch (Exception ex) when (MarkAsStreamFailure(ex))
             {
-                stream.Position = position - 1;
-                MoveNext();
+                throw;
             }
         }
 
@@ -127,28 +179,46 @@
                 read = 1;
             }
 
-            // Stream.Read may return fewer bytes than requested before the end of the stream (network and
-            // buffered streams do at their buffer boundaries), so keep reading until the buffer is full or the
-            // stream ends, as IInputBytes.Read promises.
-            while (read < buffer.Length)
+            try
             {
-                int count = stream.Read(buffer.Slice(read));
-                if (count == 0)
+                // Stream.Read may return fewer bytes than requested before the end of the stream (network and
+                // buffered streams do at their buffer boundaries), so keep reading until the buffer is full or the
+                // stream ends, as IInputBytes.Read promises.
+                while (read < buffer.Length)
                 {
-                    break;
+                    int count = stream.Read(buffer.Slice(read));
+                    if (count == 0)
+                    {
+                        break;
+                    }
+
+                    read += count;
                 }
 
-                read += count;
-            }
+                if (read > 0)
+                {
+                    CurrentByte = buffer[read - 1];
+                }
 
-            if (read > 0)
+                isAtEnd = stream.Position == stream.Length;
+
+                return read;
+            }
+            catch (Exception ex) when (MarkAsStreamFailure(ex))
             {
-                CurrentByte = buffer[read - 1];
+                throw;
             }
+        }
 
-            isAtEnd = stream.Position == stream.Length;
-            
-            return read;
+        /// <summary>
+        /// Marks an exception thrown by the stream so that the parser lets it through rather than recover from it.
+        /// Returns <see langword="false"/>: as an exception filter it never catches, so the exception goes on with
+        /// its type and stack trace unchanged. UglyToad.PdfPig checks the mark with the same key.
+        /// </summary>
+        private static bool MarkAsStreamFailure(Exception exception)
+        {
+            exception.Data[typeof(StreamInputBytes).FullName!] = true;
+            return false;
         }
 
         /// <inheritdoc />
