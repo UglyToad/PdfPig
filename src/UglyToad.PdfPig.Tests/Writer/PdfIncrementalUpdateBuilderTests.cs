@@ -60,6 +60,130 @@ namespace UglyToad.PdfPig.Tests.Writer
         }
 
         [Fact]
+        public void ReplacedObjectIsReadBackFromTheBuilder()
+        {
+            using var document = PdfDocument.Open(IntegrationHelpers.GetDocumentPath("data.pdf"));
+            var information = new IndirectReference(16, 0);
+            var replacement = new DictionaryToken(new Dictionary<NameToken, IToken>
+            {
+                { NameToken.Title, new StringToken("Updated title") }
+            });
+
+            var builder = new PdfIncrementalUpdateBuilder(document);
+            builder.ReplaceObject(information, replacement);
+
+            Assert.True(builder.TryGetObject(information, out var token));
+            Assert.Same(replacement, token);
+        }
+
+        [Fact]
+        public void UnchangedObjectIsReadFromTheDocument()
+        {
+            using var document = PdfDocument.Open(IntegrationHelpers.GetDocumentPath("data.pdf"));
+
+            var builder = new PdfIncrementalUpdateBuilder(document);
+
+            Assert.True(builder.TryGetObject(new IndirectReference(16, 0), out var token));
+            var information = Assert.IsType<DictionaryToken>(token);
+            Assert.Equal("MiKTeX pdfTeX-1.40.16", Assert.IsType<StringToken>(information.Data[NameToken.Producer.Data]).Data);
+        }
+
+        [Fact]
+        public void UnchangedObjectIsReadFromAnObjectStreamOfTheDocument()
+        {
+            using var document = PdfDocument.Open(IntegrationHelpers.GetDocumentPath("bookmarks-with-accented-characters.pdf"));
+
+            var builder = new PdfIncrementalUpdateBuilder(document);
+
+            // Object 3 is the document information dictionary, the second object of object stream 84.
+            Assert.True(builder.TryGetObject(new IndirectReference(3, 0), out var token));
+            var information = Assert.IsType<DictionaryToken>(token);
+            Assert.Equal("Master PDF Editor", Assert.IsType<StringToken>(information.Data[NameToken.Creator.Data]).Data);
+        }
+
+        [Fact]
+        public void AddedObjectIsReadBackFromTheBuilder()
+        {
+            using var document = PdfDocument.Open(IntegrationHelpers.GetDocumentPath("data.pdf"));
+            var added = new StringToken("Added");
+
+            var builder = new PdfIncrementalUpdateBuilder(document);
+            var reference = builder.AddObject(added);
+
+            Assert.True(builder.TryGetObject(reference.Data, out var token));
+            Assert.Same(added, token);
+        }
+
+        [Fact]
+        public void ChangesOfTheSameObjectBuildOnEachOther()
+        {
+            using var document = PdfDocument.Open(IntegrationHelpers.BuildPdf("<< /Type /Catalog /Pages 2 0 R >>", Pages, Page));
+            var page = new IndirectReference(3, 0);
+
+            var builder = new PdfIncrementalUpdateBuilder(document);
+
+            Assert.True(builder.TryGetObject(page, out var original));
+            builder.ReplaceObject(page, Assert.IsType<DictionaryToken>(original).With(NameToken.Rotate, new NumericToken(90)));
+
+            var content = builder.AddObject(new StreamToken(new DictionaryToken(new Dictionary<NameToken, IToken>()), Encoding.ASCII.GetBytes("0 0 10 10 re f")));
+            Assert.True(builder.TryGetObject(page, out var rotated));
+            builder.ReplaceObject(page, Assert.IsType<DictionaryToken>(rotated).With(NameToken.Contents, content));
+
+            using var updatedDocument = PdfDocument.Open(builder.Build());
+            var updatedPage = updatedDocument.GetPage(1);
+            Assert.Equal(90, updatedPage.Rotation.Value);
+            Assert.Equal(["re", "f"], updatedPage.Operations.Select(x => x.Operator));
+        }
+
+        [Fact]
+        public void ObjectNotInTheDocumentIsNotFound()
+        {
+            // A search of the file for object 99 would find the text in the content stream.
+            const string content = "99 0 obj\n(not an object)\nendobj";
+            var pdf = IntegrationHelpers.BuildPdf(
+                "<< /Type /Catalog /Pages 2 0 R >>",
+                Pages,
+                "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Contents 4 0 R >>",
+                $"<< /Length {content.Length} >>\nstream\n{content}\nendstream");
+
+            using var document = PdfDocument.Open(pdf);
+
+            var builder = new PdfIncrementalUpdateBuilder(document);
+
+            Assert.False(builder.TryGetObject(new IndirectReference(99, 0), out var token));
+            Assert.Null(token);
+        }
+
+        [Fact]
+        public void ObjectThatCannotBeReadIsNotFound()
+        {
+            // The cross-reference table has object 4 where the file has object 9.
+            var pdf = IntegrationHelpers.BuildPdf("<< /Type /Catalog /Pages 2 0 R >>", Pages, Page, "(object 4)");
+            var text = Encoding.ASCII.GetString(pdf);
+            pdf = Encoding.ASCII.GetBytes(text.Replace("4 0 obj", "9 0 obj"));
+
+            using var document = PdfDocument.Open(pdf);
+
+            var builder = new PdfIncrementalUpdateBuilder(document);
+
+            Assert.False(builder.TryGetObject(new IndirectReference(4, 0), out var token));
+            Assert.Null(token);
+        }
+
+        [Fact]
+        public void CatalogIsReadAsTheDocumentReadIt()
+        {
+            // Without /Type, the document reads the catalog with /Type /Catalog added.
+            using var document = PdfDocument.Open(IntegrationHelpers.BuildPdf("<< /Pages 2 0 R >>", Pages, Page));
+
+            var builder = new PdfIncrementalUpdateBuilder(document);
+
+            Assert.True(builder.TryGetObject(document.Structure.Trailer.Root, out var token));
+            var catalog = Assert.IsType<DictionaryToken>(token);
+            Assert.Equal(NameToken.Catalog, catalog.Data[NameToken.Type.Data]);
+        }
+
+        [Fact]
         public void TrailerContinuesTheTrailerOfTheOriginal()
         {
             using var document = PdfDocument.Open(IntegrationHelpers.GetDocumentPath("data.pdf"));
