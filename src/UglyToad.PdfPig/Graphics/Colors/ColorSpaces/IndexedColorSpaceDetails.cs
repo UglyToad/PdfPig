@@ -18,6 +18,13 @@
         /// </summary>
         internal static ColorSpaceDetails Stencil(ColorSpaceDetails colorSpaceDetails)
         {
+            // The table has one byte per entry, so a base with more components is replaced by DeviceGray.
+            // UnsupportedColorSpaceDetails has no number of components and stays.
+            if (colorSpaceDetails is not UnsupportedColorSpaceDetails && colorSpaceDetails.NumberOfColorComponents > 1)
+            {
+                colorSpaceDetails = DeviceGrayColorSpaceDetails.Instance;
+            }
+
             return new IndexedColorSpaceDetails(colorSpaceDetails, 1, [0, 255]);
         }
 
@@ -51,6 +58,8 @@
         /// </summary>
         public byte HiVal { get; }
 
+        // Can be shorter than HiVal + 1 entries. As MuPDF and pdf.js pad such a table with zeros,
+        // a byte beyond its end is read as 0.
         private readonly byte[] colorTable;
 
         /// <summary>
@@ -128,8 +137,9 @@
         /// </remarks>
         private void DecodeTableEntry(byte index, Span<double> destination)
         {
+            var start = Math.Min(index * destination.Length, colorTable.Length);
             BaseColorSpace.DecodeRawComponents(
-                ColorTable.Slice(index * destination.Length, destination.Length),
+                ColorTable.Slice(start, Math.Min(destination.Length, colorTable.Length - start)),
                 destination);
         }
 
@@ -178,11 +188,19 @@
 
             if (components == 1)
             {
+                // The colour for each value an index byte can have.
+                Span<byte> lookup = stackalloc byte[256];
+                for (var i = 0; i < lookup.Length; ++i)
+                {
+                    var entry = Math.Min(i, hiVal);
+                    lookup[i] = entry < table.Length ? table[entry] : (byte)0;
+                }
+
                 // One index byte becomes one colour byte, so with inPlace the colours can go over the indices.
                 Span<byte> colours = inPlace ? input : new byte[input.Length];
                 for (var i = 0; i < input.Length; ++i)
                 {
-                    colours[i] = table[Math.Min(input[i], hiVal)];
+                    colours[i] = lookup[input[i]];
                 }
 
                 return colours;
@@ -196,7 +214,9 @@
                 int entry = Math.Min(x, hiVal) * components;
                 for (var j = 0; j < components; ++j)
                 {
-                    result[index++] = table[entry + j];
+                    // Compared unsigned, so that the JIT can drop the bounds check on table[k].
+                    var k = entry + j;
+                    result[index++] = (uint)k < (uint)table.Length ? table[k] : (byte)0;
                 }
             }
 
