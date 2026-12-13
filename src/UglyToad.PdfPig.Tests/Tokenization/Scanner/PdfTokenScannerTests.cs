@@ -1,6 +1,7 @@
 ﻿namespace UglyToad.PdfPig.Tests.Tokenization.Scanner
 {
     using System.Text;
+    using System.Text.RegularExpressions;
     using PdfPig.Core;
     using PdfPig.Encryption;
     using PdfPig.Parser.FileStructure;
@@ -406,6 +407,75 @@ endobj".Replace("\r\n", "\n").Replace("\n", "\r\n");
             var outputString = Encoding.UTF8.GetString(bytes);
 
             Assert.Equal("%¥×³®í»š}%§X{{tøNåÝž¶ö¢ÖÞ¾–~´¼", outputString);
+        }
+
+        [Fact]
+        public void ReadsStreamsWhoseLengthsReferenceEachOther()
+        {
+            const string s = "4 0 obj\n<< /Length 5 0 R >>\nstream\nabc\nendstream\nendobj\n5 0 obj\n<< /Length 4 0 R >>\nstream\nde\nendstream\nendobj\n";
+
+            using var scanner = GetScannerWithXref(s);
+
+            Assert.Equal("abc", ReadStreamData(scanner, 4));
+            Assert.Equal("de", ReadStreamData(scanner, 5));
+        }
+
+        [Fact]
+        public void ReadsStreamWhoseLengthReferencesALongChainOfStreams()
+        {
+            // The length of each stream references the next stream; only the last has a number.
+            var s = new StringBuilder();
+            for (var i = 1; i <= 10_000; i++)
+            {
+                var length = i < 10_000 ? $"{i + 1} 0 R" : "3";
+                s.Append($"{i} 0 obj\n<< /Length {length} >>\nstream\nabc\nendstream\nendobj\n");
+            }
+
+            using var scanner = GetScannerWithXref(s.ToString());
+
+            Assert.Equal("abc", ReadStreamData(scanner, 1));
+        }
+
+        [Fact]
+        public void ReadsObjectStreamWhoseLengthLeadsBackIntoIt()
+        {
+            // The length of object stream 10 is stream 5, whose length is object 7 in object stream 10.
+            const string s = "10 0 obj\n<< /Type /ObjStm /N 2 /First 10 /Length 5 0 R >>\nstream\n20 0 7 11 << /A 1 >> 3\nendstream\nendobj\n"
+                             + "5 0 obj\n<< /Length 7 0 R >>\nstream\nabc\nendstream\nendobj\n";
+
+            using var scanner = GetScannerWithXref(s, (20, 10), (7, 10));
+
+            Assert.IsType<DictionaryToken>(scanner.Get(new IndirectReference(20, 0))?.Data);
+        }
+
+        [Fact]
+        public void ReadsObjectStreamsWhoseLengthsAreInEachOther()
+        {
+            // The length of object stream 10 is object 31 in object stream 11, whose length is object 30 in object stream 10.
+            const string s = "10 0 obj\n<< /Type /ObjStm /N 2 /First 11 /Length 31 0 R >>\nstream\n20 0 30 11 << /A 1 >> 7\nendstream\nendobj\n"
+                             + "11 0 obj\n<< /Type /ObjStm /N 1 /First 5 /Length 30 0 R >>\nstream\n31 0 23\nendstream\nendobj\n";
+
+            using var scanner = GetScannerWithXref(s, (20, 10), (30, 10), (31, 11));
+
+            Assert.IsType<DictionaryToken>(scanner.Get(new IndirectReference(20, 0))?.Data);
+        }
+
+        [Fact]
+        public void ReadsStreamsWhoseLengthsAreInObjectStreamWithIndirectLength()
+        {
+            // All streams contain "endstream endobj", so they are only read correctly with their lengths. The lengths
+            // of streams 4 and 5 are objects 20 and 23 in object stream 10, whose own length is object 21.
+            const string data = "(endstream endobj) Tj";
+            const string objects = "22 0 20 19 23 22 (endstream endobj) 21 21";
+            var s = $"4 0 obj\n<< /Length 20 0 R >>\nstream\n{data}\nendstream\nendobj\n"
+                    + $"5 0 obj\n<< /Length 23 0 R >>\nstream\n{data}\nendstream\nendobj\n"
+                    + $"10 0 obj\n<< /Type /ObjStm /N 3 /First 17 /Length 21 0 R >>\nstream\n{objects}\nendstream\nendobj\n"
+                    + $"21 0 obj\n{objects.Length}\nendobj\n";
+
+            using var scanner = GetScannerWithXref(s, (22, 10), (20, 10), (23, 10));
+
+            Assert.Equal(data, ReadStreamData(scanner, 4));
+            Assert.Equal(data, ReadStreamData(scanner, 5));
         }
 
         [Fact]
@@ -1084,6 +1154,43 @@ endobj".Replace("\r\n", "\n").Replace("\n", "\r\n");
                 new FileHeaderOffset(0),
                 ParsingOptions.LenientParsingOff,
                 new StackDepthGuard(256));
+        }
+
+        /// <summary>
+        /// A scanner with every "N 0 obj" of <paramref name="s"/> in its cross-reference table, and <paramref name="compressed"/>
+        /// as objects in object streams, in the order given.
+        /// </summary>
+        private static PdfTokenScanner GetScannerWithXref(string s, params (int Number, int ObjectStream)[] compressed)
+        {
+            // Like a file, the input does not end with its last object.
+            var input = StringBytesTestConverter.Convert(s + "startxref\n0\n%%EOF\n", false);
+
+            var offsets = new Dictionary<IndirectReference, XrefLocation>();
+            foreach (Match match in Regex.Matches(s, @"(?m)^(\d+) 0 obj"))
+            {
+                offsets[new IndirectReference(int.Parse(match.Groups[1].Value), 0)] = XrefLocation.File(match.Index);
+            }
+
+            foreach (var (number, objectStream) in compressed)
+            {
+                var index = offsets.Values.Count(x => x.Type == XrefEntryType.ObjectStream && x.Value1 == objectStream);
+                offsets[new IndirectReference(number, 0)] = XrefLocation.Stream(objectStream, index);
+            }
+
+            return new PdfTokenScanner(input.Bytes,
+                new ObjectLocationProvider(offsets, null, input.Bytes),
+                new TestFilterProvider(),
+                NoOpEncryptionHandler.Instance,
+                new FileHeaderOffset(0),
+                ParsingOptions.LenientParsingOff,
+                new StackDepthGuard(256));
+        }
+
+        private static string ReadStreamData(PdfTokenScanner scanner, int number)
+        {
+            var stream = Assert.IsType<StreamToken>(scanner.Get(new IndirectReference(number, 0))?.Data);
+
+            return Encoding.ASCII.GetString(stream.Data.ToArray());
         }
 
         private static IReadOnlyList<ObjectToken> ReadToEnd(PdfTokenScanner scanner)

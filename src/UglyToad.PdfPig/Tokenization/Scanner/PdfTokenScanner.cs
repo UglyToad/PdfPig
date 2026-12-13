@@ -19,6 +19,12 @@
 
         private static readonly Regex EndsWithNumberRegex = new Regex(@"(?<=^[^\s\d]+)\d+$");
 
+        /// <summary>
+        /// An indirect /Length is only looked up for a stream read below this depth. A length may be stored in an object stream,
+        /// but the length of an object stream may not (ISO 32000-2, 7.5.7), so a valid file never needs more.
+        /// </summary>
+        private const int MaxStreamReadDepthForIndirectLength = 2;
+
         private readonly IInputBytes inputBytes;
         private readonly IObjectLocationProvider objectLocationProvider;
         private readonly ILookupFilterProvider filterProvider;
@@ -46,6 +52,11 @@
         public IToken? CurrentToken { get; private set; }
 
         private IndirectReference? callingObject;
+
+        /// <summary>
+        /// The number of streams being read. Looking up the indirect /Length of a stream can read further streams.
+        /// </summary>
+        private int streamReadDepth;
 
         public long CurrentPosition => coreTokenScanner.CurrentPosition;
 
@@ -218,10 +229,14 @@
                 {
                     var streamIdentifier = new IndirectReference(objectNumber.Long, generation.Int);
 
-                    // Prevent an infinite loop where a stream's length references the stream or the stream's offset.
-                    var getLengthFromFile = !isBruteForcing && !(callingObject.HasValue && callingObject.Value.Equals(streamIdentifier));
+                    // Prevent an infinite loop where a stream's length references the stream or the stream's offset,
+                    // and endless recursion where lengths reference other streams in a chain or a cycle.
+                    var getLengthFromFile = !isBruteForcing
+                        && streamReadDepth < MaxStreamReadDepthForIndirectLength
+                        && !(callingObject.HasValue && callingObject.Value.Equals(streamIdentifier));
 
                     var outerCallingObject = callingObject;
+                    streamReadDepth++;
 
                     try
                     {
@@ -238,6 +253,7 @@
                     finally
                     {
                         callingObject = outerCallingObject;
+                        streamReadDepth--;
                     }
                 }
                 else
