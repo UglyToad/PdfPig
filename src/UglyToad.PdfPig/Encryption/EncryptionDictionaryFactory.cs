@@ -40,31 +40,8 @@
                 revision = revisionToken.Int;
             }
 
-            byte[]? ownerBytes = null;
-            if (encryptionDictionary.TryGet(NameToken.O, out IToken ownerToken))
-            {
-                if (ownerToken is StringToken ownerString)
-                {
-                    ownerBytes = ownerString.GetBytes();
-                }
-                else if (ownerToken is HexToken ownerHex)
-                {
-                    ownerBytes = ownerHex.Bytes.ToArray();
-                }
-            }
-            
-            byte[]? userBytes = null;
-            if (encryptionDictionary.TryGet(NameToken.U, out IToken userToken))
-            {
-                if (userToken is StringToken userString)
-                {
-                    userBytes = userString.GetBytes();
-                }
-                else if (userToken is HexToken userHex)
-                {
-                    userBytes = userHex.Bytes.ToArray();
-                }
-            }
+            var ownerBytes = GetEncryptionBytesOrDefault(encryptionDictionary, tokenScanner, NameToken.O);
+            var userBytes = GetEncryptionBytesOrDefault(encryptionDictionary, tokenScanner, NameToken.U);
             
             var access = default(UserAccessPermissions);
 
@@ -78,8 +55,8 @@
             byte[]? ownerEncryptionBytes = null;
             if (revision >= 5)
             {
-                ownerEncryptionBytes = GetEncryptionBytesOrDefault(encryptionDictionary, tokenScanner, false);
-                userEncryptionBytes = GetEncryptionBytesOrDefault(encryptionDictionary, tokenScanner, true);
+                ownerEncryptionBytes = GetEncryptionBytesOrDefault(encryptionDictionary, tokenScanner, NameToken.Oe);
+                userEncryptionBytes = GetEncryptionBytesOrDefault(encryptionDictionary, tokenScanner, NameToken.Ue);
             }
 
             encryptionDictionary.TryGetOptionalTokenDirect(NameToken.EncryptMetaData, tokenScanner, out BooleanToken? encryptMetadata);
@@ -94,9 +71,8 @@
                 encryptMetadata?.Data ?? true);
         }
 
-        private static byte[]? GetEncryptionBytesOrDefault(DictionaryToken encryptionDictionary, IPdfTokenScanner tokenScanner, bool isUser)
+        private static byte[]? GetEncryptionBytesOrDefault(DictionaryToken encryptionDictionary, IPdfTokenScanner tokenScanner, NameToken name)
         {
-            var name = isUser ? NameToken.Ue : NameToken.Oe;
             if (encryptionDictionary.TryGet(name, tokenScanner, out StringToken? stringToken))
             {
                 return stringToken.GetBytes();

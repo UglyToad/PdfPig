@@ -188,6 +188,32 @@
             }
         }
 
+        [Theory]
+        [InlineData("indirect-o-AES128.pdf")]
+        [InlineData("indirect-u-AES128.pdf")]
+        public void CanOpenDocumentWithIndirectOwnerOrUserEntry(string fileName)
+        {
+            // Owner password only, so the empty user password opens it.
+            using (var document = PdfDocument.Open(IntegrationHelpers.GetSpecificTestDocumentPath(fileName)))
+            {
+                Assert.True(document.IsEncrypted);
+                Assert.Equal("Indirect owner and user strings", document.Information.Title);
+                Assert.Equal("Hello World", document.GetPage(1).Text);
+            }
+        }
+
+        [Fact]
+        public void HexStringIsNotDecryptedWithoutStringFilter()
+        {
+            // No /StrF, so strings use the Identity filter. The title is an unencrypted hex string.
+            using (var document = PdfDocument.Open(IntegrationHelpers.GetSpecificTestDocumentPath("hex-string-no-strf-AES128.pdf")))
+            {
+                Assert.True(document.IsEncrypted);
+                Assert.Equal("Unencrypted hex string", document.Information.Title);
+                Assert.Equal("Hello World", document.GetPage(1).Text);
+            }
+        }
+
         private static string GetPath() => IntegrationHelpers.GetSpecificTestDocumentPath(FileName);
 
         private sealed class ThrowingPageFactory(Exception exception) : IPageFactory<object>
