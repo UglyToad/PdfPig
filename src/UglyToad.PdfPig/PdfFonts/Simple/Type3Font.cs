@@ -1,6 +1,5 @@
 ﻿namespace UglyToad.PdfPig.PdfFonts.Simple
 {    
-    using System;
     using System.Collections.Generic;
     using System.Diagnostics.CodeAnalysis;
     using Cmap;
@@ -23,7 +22,6 @@
         private readonly ToUnicodeCMap toUnicodeCMap;
         private readonly IReadOnlyDictionary<string, StreamToken>? charProcs;
         private readonly Dictionary<int, CharacterBoundingBox> boundingBoxCache = new();
-        private readonly bool cNumberNamesAreCharacterCodes;
 
         /// <summary>
         /// Type 3 fonts are usually unnamed.
@@ -59,41 +57,6 @@
             System.Diagnostics.Debug.Assert(!(encoding is ZapfDingbatsEncoding || Details.Name.Contains("ZapfDingbats")));
             descent = ComputeDescent();
             ascent = ComputeAscent();
-            cNumberNamesAreCharacterCodes = ComputeCNumberNamesAreCharacterCodes(encoding);
-        }
-
-        /// <summary>
-        /// Producers use "cNNN" glyph names in two opposite ways. Some re-encode a subset so that the
-        /// character codes become a sequential index (1, 2, 3...) and keep the original character in
-        /// the name (/c80 /c117 /c98 for "Pub"). Others keep the original character codes and number the
-        /// glyph names in order of first use (/c1 /c2 /c3). The first case is recognised by the codes
-        /// carrying cNNN names forming a contiguous run of at least two codes starting at 0 or 1; only
-        /// then is the number in the name taken as the character.
-        /// </summary>
-        private static bool ComputeCNumberNamesAreCharacterCodes(Encoding? encoding)
-        {
-            if (encoding is null)
-            {
-                return false;
-            }
-
-            var count = 0;
-            var min = int.MaxValue;
-            var max = int.MinValue;
-            foreach (var pair in encoding.CodeToNameMap)
-            {
-                if (!IsCNumberGlyphName(pair.Value))
-                {
-                    continue;
-                }
-
-                count++;
-                min = Math.Min(min, pair.Key);
-                max = Math.Max(max, pair.Key);
-            }
-
-            // A single code is no evidence of a sequential index.
-            return count >= 2 && min <= 1 && max - min + 1 == count;
         }
 
         private double ComputeDescent()
@@ -126,58 +89,54 @@
                 return false;
             }
 
-            try
+            var name = encoding.GetName(characterCode);
+
+            // Type 3 glyph names are only keys into CharProcs (ISO 32000-1:2008, 9.6.6.3), so the number in
+            // a "cNNN" name is not a Unicode value and the cNNN rule of GlyphList does not apply. Producers
+            // use these names as the character code in hexadecimal (/C43 for 0x43, 'C') or as a counter in
+            // order of first use (/c1, /c2, ...). When no method yields a Unicode value the reader may choose
+            // one (9.10.2): the character code is used.
+            if (HasCNumberComponent(name))
             {
-                var name = encoding.GetName(characterCode);
-                value = TryGetUnicodeFromGlyphName(name, cNumberNamesAreCharacterCodes);
-            }
-            catch
-            {
-                value = null;
-                return false;
+                value = ((char)characterCode).ToString();
+                return true;
             }
 
-            return value is not null;
+            return TryGetUnicodeFromGlyphName(name, out value);
         }
 
         /// <summary>
-        /// Resolves a Type 3 glyph name to Unicode using the Adobe Glyph List
-        /// (ISO 32000-1:2008, 9.10.2). Type 3 glyph names are only keys into
-        /// CharProcs (9.6.6.3) and carry no Unicode meaning of their own, so the
-        /// non-standard "cNNN" decimal rule applied by GlyphList is not used here:
-        /// such names are reported as unresolved. Per 9.10.2, when no method yields
-        /// a Unicode value the reader may choose one; PdfPig then falls back to the
-        /// character code.
-        /// The exception is a font whose character codes are a sequential index, see
-        /// <see cref="ComputeCNumberNamesAreCharacterCodes"/>.
+        /// Resolves a glyph name to Unicode using the Adobe Glyph List (ISO 32000-1:2008, 9.10.2).
+        /// A name that maps to an empty string, such as /df_14_ or /Century_Expanded33 whose components
+        /// are all unknown, is unresolved, so the character code is used instead.
         /// </summary>
-        internal static string? TryGetUnicodeFromGlyphName(string? name, bool cNumberNamesAreCharacterCodes)
+        private static bool TryGetUnicodeFromGlyphName(string name, [NotNullWhen(true)] out string? value)
         {
+            value = null;
+
             if (string.IsNullOrEmpty(name) || name == GlyphList.NotDefined)
             {
-                return null;
+                return false;
             }
 
-            var hasCNumberComponent = HasCNumberComponent(name!);
-
-            if (hasCNumberComponent && !cNumberNamesAreCharacterCodes)
+            string? result;
+            try
             {
-                return null;
+                result = GlyphList.AdobeGlyphList.NameToUnicode(name);
+            }
+            catch
+            {
+                // Malformed names, e.g. uniD800.
+                return false;
             }
 
-            var result = GlyphList.AdobeGlyphList.NameToUnicode(name);
             if (string.IsNullOrEmpty(result))
             {
-                return null;
+                return false;
             }
 
-            // Names such as c0 or c31 would map to C0 control characters, which are not text.
-            if (hasCNumberComponent && result!.Length == 1 && result[0] < ' ')
-            {
-                return null;
-            }
-
-            return result;
+            value = result;
+            return true;
         }
 
         // AGL: only the part before the first period is relevant, then components are split on underscores.
@@ -202,26 +161,8 @@
             return false;
         }
 
-        // True when every component of the glyph name is a cNNN name, e.g. c98, c98.sc or c102_c105.
-        private static bool IsCNumberGlyphName(string? name)
-        {
-            if (string.IsNullOrEmpty(name))
-            {
-                return false;
-            }
-
-            foreach (var component in GetGlyphNameComponents(name!))
-            {
-                if (!IsCNumberName(component))
-                {
-                    return false;
-                }
-            }
-
-            return true;
-        }
-
-        // Matches "c" or "C" followed by decimal digits, e.g. c1 or C117.
+        // Matches "c" or "C" followed by decimal or hexadecimal digits, e.g. c1, C117 or C2f.
+        // No Adobe Glyph List name has this form.
         private static bool IsCNumberName(string component)
         {
             if (component.Length < 2 || (component[0] != 'c' && component[0] != 'C'))
@@ -231,7 +172,9 @@
 
             for (var i = 1; i < component.Length; i++)
             {
-                if (component[i] < '0' || component[i] > '9')
+                var c = component[i];
+                var isHexDigit = (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
+                if (!isHexDigit)
                 {
                     return false;
                 }
