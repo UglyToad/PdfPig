@@ -216,7 +216,7 @@
 
         private static OldToNewGlyphIndex[] GetIndexMapping(TrueTypeFont font, TrueTypeSubsetEncoding newEncoding)
         {
-            var result = new OldToNewGlyphIndex[newEncoding.Characters.Count + 1];
+            var result = new OldToNewGlyphIndex[newEncoding.CodePoints.Count + 1];
 
             result[0] = new OldToNewGlyphIndex(0, 0, '\0');
 
@@ -227,12 +227,15 @@
                 throw new InvalidOperationException("Cannot subset font due to missing cmap subtables.");
             }
 
-            for (var i = 0; i < newEncoding.Characters.Count; i++)
+            for (var i = 0; i < newEncoding.CodePoints.Count; i++)
             {
-                var character = newEncoding.Characters[i];
+                var codePoint = newEncoding.CodePoints[i];
 
-                var oldIndex = (ushort)previousCMap.CharacterCodeToGlyphIndex(character);
-                result[i + 1] = new OldToNewGlyphIndex(oldIndex, (ushort)(i + 1), character);
+                // Only a format 12 or 13 subtable, which fonts put under (3, 10), maps a code point outside the Basic Multilingual Plane.
+                var cmap = codePoint > char.MaxValue ? font.WindowsUnicodeFullCMap : previousCMap;
+
+                var oldIndex = (ushort)(cmap?.CharacterCodeToGlyphIndex(codePoint) ?? 0);
+                result[i + 1] = new OldToNewGlyphIndex(oldIndex, (ushort)(i + 1), codePoint);
             }
 
             return result;
@@ -318,24 +321,38 @@
             public byte NewIndex { get; }
 
             /// <summary>
-            /// The character represented by this mapping.
+            /// The character represented by this mapping, U+FFFD for a code point outside the Basic Multilingual Plane.
             /// </summary>
-            public char Represents { get; }
+            public char Represents => RepresentsCodePoint <= char.MaxValue ? (char)RepresentsCodePoint : '\uFFFD';
+
+            /// <summary>
+            /// The Unicode code point represented by this mapping.
+            /// </summary>
+            public int RepresentsCodePoint { get; }
 
             /// <summary>
             /// Create a new <see cref="OldToNewGlyphIndex"/>.
             /// </summary>
             public OldToNewGlyphIndex(ushort oldIndex, ushort newIndex, char represents)
+                : this(oldIndex, newIndex, (int)represents)
+            {
+            }
+
+            /// <summary>
+            /// Create a new <see cref="OldToNewGlyphIndex"/> for a Unicode code point.
+            /// </summary>
+            public OldToNewGlyphIndex(ushort oldIndex, ushort newIndex, int representsCodePoint)
             {
                 OldIndex = oldIndex;
                 NewIndex = (byte)newIndex;
-                Represents = represents;
+                RepresentsCodePoint = representsCodePoint;
             }
 
             /// <inheritdoc />
             public override string ToString()
             {
-                return $"{Represents}: From {OldIndex} To {NewIndex}.";
+                var text = RepresentsCodePoint <= char.MaxValue ? Represents.ToString() : char.ConvertFromUtf32(RepresentsCodePoint);
+                return $"{text}: From {OldIndex} To {NewIndex}.";
             }
         }
     }

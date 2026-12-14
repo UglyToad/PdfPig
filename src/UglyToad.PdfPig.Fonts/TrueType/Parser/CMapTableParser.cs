@@ -50,7 +50,8 @@
                  * 14: Unicode variation sequences.
                  *
                  * Many of the formats are obsolete or not really used. Modern fonts will tend to use formats 4, 6 and 12.
-                 * For PDF we will support 0, 2 and 4 since these are in the original TrueType spec.
+                 * For PDF we will support 0, 2 and 4 since these are in the original TrueType spec, 6, and 12 for the characters
+                 * outside the Basic Multilingual Plane that a (3, 10) sub-table maps.
                  */
                 switch (format)
                 {
@@ -78,6 +79,12 @@
                     case 6:
                         {
                             var item = TrimmedTableMappingCMapTable.Load(data, subTableHeader.PlatformId, subTableHeader.EncodingId);
+                            tables.Add(item);
+                            break;
+                        }
+                    case 12:
+                        {
+                            var item = SegmentedCoverageCMapTable.Load(data, subTableHeader.PlatformId, subTableHeader.EncodingId);
                             tables.Add(item);
                             break;
                         }

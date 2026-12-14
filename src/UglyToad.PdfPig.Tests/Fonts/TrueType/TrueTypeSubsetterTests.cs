@@ -87,6 +87,29 @@ namespace UglyToad.PdfPig.Tests.Fonts.TrueType
             }
         }
 
+        [Fact]
+        public void SubsetKeepsTheGlyphOfACodePointOutsideTheBasicMultilingualPlane()
+        {
+            // The font maps U+20BB7 to the glyph of '7' in its (3, 10) format 12 cmap subtable only.
+            var fontBytes = TrueTypeTestHelper.GetFileBytes("Roboto-Regular-Subset-Digits-Supplementary");
+            var font = Parse(fontBytes);
+
+            var codePoints = new[] { '1', 0x20BB7 };
+
+            var encoding = new TrueTypeSubsetEncoding(codePoints);
+            Assert.Equal(new[] { '1', '\uFFFD' }, encoding.Characters);
+
+            var subset = Parse(TrueTypeSubsetter.Subset(fontBytes, encoding));
+
+            Assert.True(font.TryGetPath('1', out var expectedOne));
+            Assert.True(subset.TryGetPath(1, _ => 1, out var actualOne));
+            Assert.Equal(expectedOne.SelectMany(x => x.Commands), actualOne.SelectMany(x => x.Commands));
+
+            Assert.True(font.TryGetPath('7', out var expectedSeven));
+            Assert.True(subset.TryGetPath(2, _ => 2, out var actualSupplementary));
+            Assert.Equal(expectedSeven.SelectMany(x => x.Commands), actualSupplementary.SelectMany(x => x.Commands));
+        }
+
         private static TrueTypeFont Parse(byte[] fontBytes)
         {
             return TrueTypeFontParser.Parse(new TrueTypeDataBytes(new MemoryInputBytes(fontBytes)));
