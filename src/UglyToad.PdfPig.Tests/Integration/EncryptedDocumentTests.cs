@@ -161,6 +161,25 @@
             }
         }
 
+        [Theory]
+        [InlineData("indirect-cf-AES128.pdf")]
+        [InlineData("indirect-cf-AES256.pdf")]
+        [InlineData("indirect-crypt-filter-AES256.pdf")]
+        [InlineData("indirect-stmf-AES128.pdf")]
+        [InlineData("indirect-strf-AES128.pdf")]
+        [InlineData("indirect-cfm-AES128.pdf")]
+        public void CanOpenDocumentWithIndirectCryptFilters(string fileName)
+        {
+            // Owner password only, so the empty user password opens it. Each file has an indirect reference
+            // for at least one of /CF, the /StdCF filter, /StmF, /StrF and /CFM.
+            using (var document = PdfDocument.Open(IntegrationHelpers.GetSpecificTestDocumentPath(fileName)))
+            {
+                Assert.True(document.IsEncrypted);
+                Assert.Equal("Indirect crypt filters", document.Information.Title);
+                Assert.Equal("Hello World", document.GetPage(1).Text);
+            }
+        }
+
         [Fact]
         public void CancellationIsNotWrappedForEncryptedDocument()
         {

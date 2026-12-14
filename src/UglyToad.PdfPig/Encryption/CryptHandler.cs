@@ -2,19 +2,23 @@
 {
     using System;
     using Exceptions;
+    using Tokenization.Scanner;
     using Tokens;
 
     internal class CryptHandler
     {
-        private readonly DictionaryToken cryptDictionary;
-
         public CryptDictionary StreamDictionary { get; }
 
         public CryptDictionary StringDictionary { get; }
 
         public CryptHandler(DictionaryToken cryptDictionary,
-            NameToken streamName, NameToken stringName)
+            NameToken streamName, NameToken stringName, IPdfTokenScanner tokenScanner)
         {
+            if (cryptDictionary is null)
+            {
+                throw new ArgumentNullException(nameof(cryptDictionary));
+            }
+
             if (streamName is null)
             {
                 throw new ArgumentNullException(nameof(streamName));
@@ -25,39 +29,28 @@
                 throw new ArgumentNullException(nameof(stringName));
             }
 
-            this.cryptDictionary = cryptDictionary ?? throw new ArgumentNullException(nameof(cryptDictionary));            
-            StreamDictionary = ParseCryptDictionary(cryptDictionary, streamName);
-            StringDictionary = ParseCryptDictionary(cryptDictionary, stringName);
+            StreamDictionary = ParseCryptDictionary(cryptDictionary, streamName, tokenScanner);
+            StringDictionary = ParseCryptDictionary(cryptDictionary, stringName, tokenScanner);
         }
 
-        public CryptDictionary GetNamedCryptDictionary(NameToken name)
-        {
-            if (name is null)
-            {
-                throw new ArgumentNullException(nameof(name));
-            }
-
-            return ParseCryptDictionary(cryptDictionary, name);
-        }
-
-        private static CryptDictionary ParseCryptDictionary(DictionaryToken cryptDictionary, NameToken name)
+        private static CryptDictionary ParseCryptDictionary(DictionaryToken cryptDictionary, NameToken name, IPdfTokenScanner tokenScanner)
         {
             if (name == NameToken.Identity)
             {
                 return CryptDictionary.Identity;
             }
 
-            if (!cryptDictionary.TryGet(name, out DictionaryToken cryptDictionaryToken))
+            if (!cryptDictionary.TryGet(name, tokenScanner, out DictionaryToken? cryptDictionaryToken))
             {
                 throw new PdfDocumentEncryptedException($"Could not find named crypt filter {name} for decryption in crypt dictionary: {cryptDictionaryToken}.");
             }
 
-            if (cryptDictionaryToken.TryGet(NameToken.Type, out NameToken typeName) && typeName != NameToken.CryptFilter && typeName != NameToken.CryptAlgorithm)
+            if (cryptDictionaryToken.TryGet(NameToken.Type, tokenScanner, out NameToken? typeName) && typeName != NameToken.CryptFilter && typeName != NameToken.CryptAlgorithm)
             {
                 throw new PdfDocumentEncryptedException($"Invalid crypt dictionary type {typeName} for crypt filter {name}: {cryptDictionaryToken}.");
             }
 
-            var cfmName = cryptDictionaryToken.TryGet(NameToken.Cfm, out NameToken cfm) ? cfm : NameToken.None;
+            var cfmName = cryptDictionaryToken.TryGet(NameToken.Cfm, tokenScanner, out NameToken? cfm) ? cfm : NameToken.None;
 
             CryptDictionary.Method method;
             if (cfmName == NameToken.None)
@@ -81,7 +74,7 @@
                 throw new PdfDocumentEncryptedException($"Unrecognized CFM option for crypt filter {cfm}: {cryptDictionaryToken}.");
             }
 
-            var eventName = cryptDictionaryToken.TryGet(NameToken.AuthEvent, out NameToken auth) ? auth : NameToken.DocOpen;
+            var eventName = cryptDictionaryToken.TryGet(NameToken.AuthEvent, tokenScanner, out NameToken? auth) ? auth : NameToken.DocOpen;
 
             CryptDictionary.TriggerEvent @event;
             if (eventName == NameToken.DocOpen)
@@ -97,7 +90,7 @@
                 throw new PdfDocumentEncryptedException($"Unrecognized AuthEvent option for crypt filter {eventName}: {cryptDictionaryToken}.");
             }
 
-            var length = cryptDictionaryToken.TryGet(NameToken.Length, out NumericToken lengthNumeric) ? lengthNumeric.Int : 0;
+            var length = cryptDictionaryToken.TryGet(NameToken.Length, tokenScanner, out NumericToken? lengthNumeric) ? lengthNumeric.Int : 0;
 
             return new CryptDictionary(method, @event, length);
         }
