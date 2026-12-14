@@ -11,6 +11,7 @@ namespace UglyToad.PdfPig.Encryption
     using Core;
     using CrossReference;
     using Exceptions;
+    using Tokenization.Scanner;
     using Tokens;
     using Util;
 
@@ -42,7 +43,7 @@ namespace UglyToad.PdfPig.Encryption
         private readonly byte[] encryptionKey;
         private readonly bool useAes;
 
-        public EncryptionHandler(EncryptionDictionary encryptionDictionary, TrailerDictionary trailerDictionary, IReadOnlyList<string> passwords)
+        public EncryptionHandler(EncryptionDictionary encryptionDictionary, IPdfTokenScanner tokenScanner, TrailerDictionary trailerDictionary, IReadOnlyList<string> passwords)
         {
             this.encryptionDictionary = encryptionDictionary;
 
@@ -83,7 +84,7 @@ namespace UglyToad.PdfPig.Encryption
             if (encryptionDictionary.EncryptionAlgorithmCode == EncryptionAlgorithmCode.SecurityHandlerInDocument
                 || encryptionDictionary.EncryptionAlgorithmCode == EncryptionAlgorithmCode.SecurityHandlerInDocument256)
             {
-                if (!encryptionDictionary.TryGetCryptHandler(out var cryptHandlerLocal))
+                if (!encryptionDictionary.TryGetCryptHandler(tokenScanner, out var cryptHandlerLocal))
                 {
                     throw new PdfDocumentEncryptedException("Document encrypted with security handler in document but no crypt dictionary found.", encryptionDictionary);
                 }

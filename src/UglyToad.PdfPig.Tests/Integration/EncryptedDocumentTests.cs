@@ -165,10 +165,13 @@
         [InlineData("indirect-cf-AES128.pdf")]
         [InlineData("indirect-cf-AES256.pdf")]
         [InlineData("indirect-crypt-filter-AES256.pdf")]
+        [InlineData("indirect-stmf-AES128.pdf")]
+        [InlineData("indirect-strf-AES128.pdf")]
+        [InlineData("indirect-cfm-AES128.pdf")]
         public void CanOpenDocumentWithIndirectCryptFilters(string fileName)
         {
-            // Owner password only, so the empty user password opens it. /CF is an indirect reference,
-            // and in the last file the /StdCF entry inside it is one too.
+            // Owner password only, so the empty user password opens it. Each file has an indirect reference
+            // for at least one of /CF, the /StdCF filter, /StmF, /StrF and /CFM.
             using (var document = PdfDocument.Open(IntegrationHelpers.GetSpecificTestDocumentPath(fileName)))
             {
                 Assert.True(document.IsEncrypted);

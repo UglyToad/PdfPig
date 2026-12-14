@@ -160,6 +160,7 @@
             var encryptionHandler = encryptionDictionary != null ?
                 (IEncryptionHandler)new EncryptionHandler(
                     encryptionDictionary,
+                    pdfScanner,
                     trailer,
                     parsingOptions.Passwords)
                 : NoOpEncryptionHandler.Instance;
