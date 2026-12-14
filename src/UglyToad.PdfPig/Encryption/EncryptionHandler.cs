@@ -417,6 +417,12 @@ namespace UglyToad.PdfPig.Encryption
                     }
                 case HexToken hexToken:
                     {
+                        if (cryptHandler?.StringDictionary?.IsIdentity == true
+                            || cryptHandler?.StringDictionary?.Name == CryptDictionary.Method.None)
+                        {
+                            return token;
+                        }
+
                         var data = hexToken.Bytes.ToArray();
 
                         var decrypted = DecryptData(data, reference);
