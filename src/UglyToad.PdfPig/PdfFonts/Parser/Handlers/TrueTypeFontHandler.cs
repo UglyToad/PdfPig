@@ -14,6 +14,7 @@
     using Fonts.SystemFonts;
     using Fonts.TrueType;
     using Fonts.TrueType.Parser;
+    using Fonts.TrueType.Tables.CMapSubTables;
     using Logging;
     using PdfPig.Parser.Parts;
     using Simple;
@@ -176,6 +177,8 @@
                                  && font.TableRegister.PostScriptTable?.GlyphNames != null)
             {
                 var postscript = font.TableRegister.PostScriptTable;
+                var macRomanCMap = font.MacRomanCMap;
+                var cmapSubTables = font.TableRegister.CMapTable.SubTables;
 
                 // Synthesize an encoding
                 var fakeEncoding = new Dictionary<int, string>();
@@ -183,10 +186,17 @@
                 {
                     if (font.TableRegister.CMapTable.TryGetGlyphIndex(i, out var index))
                     {
+                        string? macName;
                         string glyphName;
                         if (index >= 0 && index < postscript.GlyphNames.Count)
                         {
                             glyphName = postscript.GlyphNames[index];
+                        }
+                        else if ((macName = GetMacRomanGlyphName(i, index, macRomanCMap, cmapSubTables)) != null)
+                        {
+                            // No glyph names (post format 3), but the font's (1,0) subtable says what the code is.
+                            // E.g. Docusign subsets: 0x91 is edieresis, not the glyph index.
+                            glyphName = macName;
                         }
                         else
                         {
@@ -201,6 +211,76 @@
             }
 
             return new TrueTypeSimpleFont(name, descriptor, toUnicodeCMap, encoding, font, firstCharacter, widths);
+        }
+
+        /// <summary>
+        /// The Mac Roman name of a character code in a TrueType font without glyph names, or null.
+        /// A (1,0) Macintosh Roman subtable is keyed by Mac Roman character codes, so it is the font's own
+        /// statement of what a code means. That statement is only used when nothing in the font contradicts it:
+        /// the glyph resolved for the code, every (3,0) symbol subtable (code, F000, F100, F200, as drawn) and
+        /// every Unicode subtable (the glyph of the character the name stands for) must all be the (1,0) glyph.
+        /// </summary>
+        internal static string? GetMacRomanGlyphName(
+            int characterCode,
+            int resolvedGlyphIndex,
+            ICMapSubTable? macRomanCMap,
+            IReadOnlyList<ICMapSubTable> subTables)
+        {
+            if (macRomanCMap is null || characterCode < 0 || characterCode > 0xFF)
+            {
+                return null;
+            }
+
+            var macGlyph = macRomanCMap.CharacterCodeToGlyphIndex(characterCode);
+            if (macGlyph == 0 || macGlyph != resolvedGlyphIndex)
+            {
+                return null;
+            }
+
+            if (!MacRomanEncoding.Instance.CodeToNameMap.TryGetValue(characterCode, out var name) || name is null)
+            {
+                return null;
+            }
+
+            var unicode = GlyphList.AdobeGlyphList.NameToUnicode(name);
+            if (string.IsNullOrEmpty(unicode))
+            {
+                return null;
+            }
+
+            foreach (var subTable in subTables)
+            {
+                int glyph;
+                if (subTable.PlatformId == TrueTypeCMapPlatform.Windows && subTable.EncodingId == 0)
+                {
+                    glyph = subTable.CharacterCodeToGlyphIndex(characterCode);
+                    if (glyph == 0) glyph = subTable.CharacterCodeToGlyphIndex(characterCode + 0xF000);
+                    if (glyph == 0) glyph = subTable.CharacterCodeToGlyphIndex(characterCode + 0xF100);
+                    if (glyph == 0) glyph = subTable.CharacterCodeToGlyphIndex(characterCode + 0xF200);
+                }
+                else if (subTable.PlatformId == TrueTypeCMapPlatform.Unicode
+                         || (subTable.PlatformId == TrueTypeCMapPlatform.Windows
+                             && (subTable.EncodingId == 1 || subTable.EncodingId == 10)))
+                {
+                    glyph = subTable.CharacterCodeToGlyphIndex(char.ConvertToUtf32(unicode, 0));
+                }
+                else if (subTable.PlatformId == TrueTypeCMapPlatform.Macintosh && subTable.EncodingId == 0)
+                {
+                    glyph = subTable.CharacterCodeToGlyphIndex(characterCode);
+                }
+                else
+                {
+                    // Other encodings (Mac non-Roman, Shift-JIS, ...) key their codes differently.
+                    continue;
+                }
+
+                if (glyph != 0 && glyph != macGlyph)
+                {
+                    return null;
+                }
+            }
+
+            return name;
         }
 
         private TrueTypeFont? ParseTrueTypeFont(FontDescriptor descriptor, out IFontHandler? actualHandler)
