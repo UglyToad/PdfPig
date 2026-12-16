@@ -2,6 +2,7 @@
 {
     using PdfPig.Images;
     using System;
+    using System.Buffers.Binary;
     using UglyToad.PdfPig.Graphics.Colors;
     using UglyToad.PdfPig.Tests.Integration;
 
@@ -37,6 +38,16 @@
         public void GetJp2BitsPerComponent_ThrowsException_WhenSignatureBoxIsInvalid()
         {
             Assert.Throws<InvalidOperationException>(() => Jpeg2000Helper.GetBitsPerComponent(new byte[12]));
+        }
+
+        [Theory]
+        [InlineData(0xFFFFFFF0u)] // -16 as an int, back to the box before it
+        [InlineData(0x80000000u)]
+        [InlineData(0x7FFFFFF8u)] // past int.MaxValue when added to the offset
+        [InlineData(0x00000100u)]
+        public void GetJp2BitsPerComponent_ThrowsException_WhenABoxEndsPastTheData(uint boxLength)
+        {
+            Assert.Throws<InvalidOperationException>(() => Jpeg2000Helper.GetBitsPerComponent(GetJp2WithBoxLength(boxLength)));
         }
 
         [Theory]
@@ -88,6 +99,13 @@
         }
 
         [Fact]
+        public void GetJpxColorSpaceDetails_ThrowsException_WhenABoxEndsPastTheData()
+        {
+            var image = GetJp2WithBoxLength(0xFFFFFFF0u);
+            Assert.Throws<InvalidOperationException>(() => Jpeg2000Helper.GetJpxColorSpaceDetails(image, ParsingOptions));
+        }
+
+        [Fact]
         public void GetJp2BitsPerComponentJ2K()
         {
             string path = IntegrationHelpers.GetSpecificTestDocumentPath("GHOSTSCRIPT-688999-2.pdf");
@@ -101,6 +119,22 @@
 
                 Assert.Equal(8, bpc);
             }
+        }
+
+        /// <summary>
+        /// The JP2 signature box, a 'free' box of 16 bytes and a 'free' box with the given length, without a codestream box.
+        /// </summary>
+        private static byte[] GetJp2WithBoxLength(uint boxLength)
+        {
+            byte[] bytes =
+            [
+                0, 0, 0, 12, (byte)'j', (byte)'P', (byte)' ', (byte)' ', 0x0D, 0x0A, 0x87, 0x0A,
+                0, 0, 0, 16, (byte)'f', (byte)'r', (byte)'e', (byte)'e', 0, 0, 0, 0, 0, 0, 0, 0,
+                0, 0, 0, 0, (byte)'f', (byte)'r', (byte)'e', (byte)'e'
+            ];
+
+            BinaryPrimitives.WriteUInt32BigEndian(bytes.AsSpan(28), boxLength);
+            return bytes;
         }
     }
 }
