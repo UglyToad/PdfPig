@@ -45,6 +45,16 @@
             ILookupFilterProvider filterProvider,
             IResourceStore resourceStore,
             ParsingOptions options)
+            => ReadImage(xObject, pdfScanner, filterProvider, resourceStore, options, false);
+
+        // The /Mask of an image is read with isMask, which ignores its own /Mask: an image mask shall not have one, and
+        // reading it could start a chain or a cycle of masks.
+        private static XObjectImage ReadImage(XObjectContentRecord xObject,
+            IPdfTokenScanner pdfScanner,
+            ILookupFilterProvider filterProvider,
+            IResourceStore resourceStore,
+            ParsingOptions options,
+            bool isMask)
         {
             if (xObject is null)
             {
@@ -91,7 +101,7 @@
 
                 softMaskImage = ReadImage(softMaskImageRecord, pdfScanner, filterProvider, resourceStore, options);
             }
-            else if (dictionary.TryGet(NameToken.Mask, out StreamToken maskStream))
+            else if (!isMask && dictionary.TryGet(NameToken.Mask, out StreamToken maskStream))
             {
                 if (!options.UseLenientParsing && maskStream.StreamDictionary.ContainsKey(NameToken.ColorSpace))
                 {
@@ -107,7 +117,7 @@
                     xObject.DefaultRenderingIntent,
                     null);
 
-                softMaskImage = ReadImage(maskImageRecord, pdfScanner, filterProvider, resourceStore, options);
+                softMaskImage = ReadImage(maskImageRecord, pdfScanner, filterProvider, resourceStore, options, true);
             }
 
             var isJpxDecode = dictionary.TryGet(NameToken.Filter, out NameToken filterName) && filterName.Equals(NameToken.JpxDecode);
