@@ -392,8 +392,15 @@
                     return ParseCodestream(jp2Bytes.Slice(offset + 8));
                 }
 
-                // Move to the next box
-                offset += (int)(boxLength > 0 ? boxLength : 8); // Box length of 0 means the rest of the file
+                // Move to the next box. Its end is computed as a long, so that a large box length cannot wrap around
+                // to an earlier box, and a box that ends past the data stops the search.
+                long boxEnd = offset + (long)(boxLength > 0 ? boxLength : 8); // Box length of 0 means the rest of the file
+                if (boxEnd > jp2Bytes.Length)
+                {
+                    break;
+                }
+
+                offset = (int)boxEnd;
             }
 
             throw new InvalidOperationException("Codestream box not found in JP2 or J2K file.");
