@@ -58,6 +58,11 @@
         /// </summary>
         private int streamReadDepth;
 
+        /// <summary>
+        /// The object streams being parsed. Decoding an object stream can look up its /Filter, which may lie in an object stream.
+        /// </summary>
+        private readonly HashSet<long> objectStreamsBeingParsed = new HashSet<long>();
+
         public long CurrentPosition => coreTokenScanner.CurrentPosition;
 
         public long Length => coreTokenScanner.Length;
@@ -735,6 +740,12 @@
                 {
                     if (offset.Type == XrefEntryType.ObjectStream)
                     {
+                        // A length in an object stream that is being parsed cannot be read yet. Search for endstream instead.
+                        if (objectStreamsBeingParsed.Contains(offset.Value1))
+                        {
+                            return null;
+                        }
+
                         Span<int> stack = stackalloc int[7];
                         var result = GetObjectFromStream(lengthReference.Data, offset, stack, 0);
 
@@ -969,7 +980,20 @@
                                                      $"was not a stream: {reference}, {streamObject?.Data}.");
             }
 
-            var objects = ParseObjectStream(stream, offset);
+            if (!objectStreamsBeingParsed.Add(streamObjectNumber))
+            {
+                throw new PdfDocumentFormatException($"Decoding the object stream {streamObjectNumber} needs the object {reference} from the same stream.");
+            }
+
+            IReadOnlyList<ObjectToken> objects;
+            try
+            {
+                objects = ParseObjectStream(stream, offset);
+            }
+            finally
+            {
+                objectStreamsBeingParsed.Remove(streamObjectNumber);
+            }
 
             foreach (var o in objects)
             {
@@ -1000,8 +1024,19 @@
 
             long firstTokenOffset = firstTokenNum.Long;
 
+            // Decoding looks up the /Filter, which can lie in a further object stream, so it counts as a level of nesting.
+            Memory<byte> decoded;
+            StackDepthGuard.Enter();
+            try
+            {
+                decoded = stream.Decode(filterProvider, this);
+            }
+            finally
+            {
+                StackDepthGuard.Exit();
+            }
+
             // Read the N integers
-            var decoded = stream.Decode(filterProvider, this);
             var bytes = new MemoryInputBytes(decoded);
 
             var scanner = new CoreTokenScanner(
