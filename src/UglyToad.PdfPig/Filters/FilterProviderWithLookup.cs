@@ -2,7 +2,6 @@
 {
     using System;
     using System.Collections.Generic;
-    using System.Linq;
     using Core;
     using Parser.Parts;
     using Tokenization.Scanner;
@@ -40,7 +39,15 @@
                 return Array.Empty<IFilter>();
             }
 
-            switch (token)
+            // Look an indirect filter up once, then check its type. The lookup can decode an object stream whose filter is
+            // again in an object stream, so a lookup per expected type would double the work at each level.
+            var resolved = token;
+            if (token is IndirectReferenceToken reference && DirectObjectFinder.TryGetDirect(reference, scanner, out var indirectToken))
+            {
+                resolved = indirectToken;
+            }
+
+            switch (resolved)
             {
                 case ArrayToken filters:
                     var result = new NameToken[filters.Data.Count];
@@ -54,19 +61,6 @@
                     return GetNamedFilters(result);
                 case NameToken name:
                     return GetNamedFilters(new[] {name});
-                case IndirectReferenceToken irt:
-                    if (DirectObjectFinder.TryGet<NameToken>(irt, scanner, out var indirectName))
-                    {
-                        return GetNamedFilters(new[] { indirectName });
-                    }
-                    else if (DirectObjectFinder.TryGet<ArrayToken>(irt, scanner, out var indirectArray))
-                    {
-                        return GetNamedFilters(indirectArray.Data.Select(x => (NameToken) x).ToList());
-                    }
-                    else
-                    {
-                        throw new PdfDocumentFormatException($"The filter for the stream was not a valid object. Expected name or array, instead got: {token}.");
-                    }
                 default:
                     throw new PdfDocumentFormatException($"The filter for the stream was not a valid object. Expected name or array, instead got: {token}.");
             }

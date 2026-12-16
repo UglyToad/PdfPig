@@ -23,11 +23,23 @@ namespace UglyToad.PdfPig.Parser.Parts
                 return true;
             }
 
-            if (token is not IndirectReferenceToken reference)
+            if (token is not IndirectReferenceToken reference
+                || !TryGetDirect(reference, scanner, out var direct)
+                || direct is not T tDirect)
             {
                 return false;
             }
 
+            tokenResult = tDirect;
+            return true;
+        }
+
+        /// <summary>
+        /// Try and get the object a reference leads to, following references to references.
+        /// </summary>
+        internal static bool TryGetDirect(IndirectReferenceToken reference, IPdfTokenScanner scanner, [NotNullWhen(true)] out IToken? tokenResult)
+        {
+            tokenResult = null;
             var entered = 0;
             try
             {
@@ -43,15 +55,10 @@ namespace UglyToad.PdfPig.Parser.Parts
                         return false;
                     }
 
-                    if (temp.Data is T tTemp)
-                    {
-                        tokenResult = tTemp;
-                        return true;
-                    }
-
                     if (temp.Data is not IndirectReferenceToken nestedReferenceToken)
                     {
-                        return false;
+                        tokenResult = temp.Data;
+                        return true;
                     }
 
                     reference = nestedReferenceToken;
