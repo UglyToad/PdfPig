@@ -56,6 +56,13 @@
                         throw new InvalidOperationException();
                 }
 
+                // A code is at most 4 bytes long (ISO 32000-2, 9.7.6.2). Skip ranges with longer codes: they do not fit
+                // the integer keys of the map, and each code of the range would be compared and converted byte by byte.
+                if (lowSourceCode.Bytes.Length > 4 || highSourceCode.Bytes.Length > 4)
+                {
+                    continue;
+                }
+
                 var done = false;
                 var startCode = lowSourceCode.Bytes.ToArray();
                 var endCode = highSourceCode.Bytes;
@@ -107,15 +114,14 @@
 
         private static void Increment(Span<byte> data, int position)
         {
-            if (position > 0 && (data[position] & 0xFF) == 255)
+            // Carry through trailing 0xFF bytes in a loop rather than by recursion: a destination can be any length.
+            while (position > 0 && (data[position] & 0xFF) == 255)
             {
                 data[position] = 0;
-                Increment(data, position - 1);
+                position--;
             }
-            else
-            {
-                data[position] = (byte)(data[position] + 1);
-            }
+
+            data[position] = (byte)(data[position] + 1);
         }
 
         private static int Compare(ReadOnlySpan<byte> first, ReadOnlySpan<byte> second)
