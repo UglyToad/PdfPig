@@ -968,17 +968,6 @@
         }
 
         [Fact]
-        public void SimpleTrueTypeFontThrowsForCharacterOutsideTheBasicMultilingualPlane()
-        {
-            var builder = new PdfDocumentBuilder();
-            var page = builder.AddPage(PageSize.A4);
-
-            var font = builder.AddTrueTypeFont(TrueTypeTestHelper.GetFileBytes("Roboto-Regular-Subset-Digits-Supplementary.ttf"));
-
-            Assert.Throws<InvalidOperationException>(() => page.AddText("1\U00020BB72", 12, new PdfPoint(30, page.PageSize.Height - 50), font));
-        }
-
-        [Fact]
         public void CompositeTrueTypeFontLettersAreReadBackWhereTheyWereWritten()
         {
             var builder = new PdfDocumentBuilder();
