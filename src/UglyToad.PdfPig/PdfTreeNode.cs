@@ -126,7 +126,8 @@ namespace UglyToad.PdfPig
 
             var pending = new Queue<PdfTreeNode>();
             var deferred = new Queue<PdfTreeNode>();
-            var expandedArrays = new Dictionary<IndirectReference, bool>();
+            var expandedArrays = new Dictionary<(IndirectReference Reference, NameToken Key), bool>();
+            var deferredReferences = new HashSet<IndirectReference>();
             pending.Enqueue(this);
             while (pending.Count > 0 || deferred.Count > 0)
             {
@@ -146,10 +147,13 @@ namespace UglyToad.PdfPig
                     continue;
                 }
 
-                // Without a parent-dependent filter, a shared array has the same children at every edge.
+                // The built-in AcroForm filter depends on the parent only through the selected child key.
+                // A custom filter can inspect other parent entries, so its results must not be shared.
                 var deferParentedFields = rules.DeferParentedFields && NameToken.Fields.Equals(key);
-                var cacheArray = !deferParentedFields && rules.IsChild is null && arrayReference.HasValue;
-                if (cacheArray && expandedArrays.TryGetValue(arrayReference.GetValueOrDefault(), out var hasChildren))
+                var cacheArray = arrayReference.HasValue && (ReferenceEquals(rules, PdfTreeRules.AcroForm) ||
+                    (!deferParentedFields && rules.IsChild is null));
+                var cacheKey = (arrayReference.GetValueOrDefault(), key!);
+                if (cacheArray && expandedArrays.TryGetValue(cacheKey, out var hasChildren))
                 {
                     node.HasChildren = hasChildren;
                     yield return node;
@@ -162,7 +166,12 @@ namespace UglyToad.PdfPig
                     any = true;
                     if (deferParentedFields && child.Dictionary.ContainsKey(NameToken.Parent))
                     {
-                        deferred.Enqueue(child);
+                        // Keep the first deferred path, but let a normal visit through /Kids take precedence.
+                        if (child.Reference is not { } reference ||
+                            (!visited.Contains(reference) && deferredReferences.Add(reference)))
+                        {
+                            deferred.Enqueue(child);
+                        }
                     }
                     else
                     {
@@ -172,7 +181,7 @@ namespace UglyToad.PdfPig
 
                 if (cacheArray)
                 {
-                    expandedArrays.Add(arrayReference.GetValueOrDefault(), any);
+                    expandedArrays.Add(cacheKey, any);
                 }
 
                 node.HasChildren = any;
