@@ -3,6 +3,7 @@
     using System;
     using System.Diagnostics.CodeAnalysis;
     using Exceptions;
+    using Tokenization.Scanner;
     using Tokens;
 
     internal class EncryptionDictionary
@@ -61,7 +62,7 @@
             EncryptMetadata = encryptMetadata;
         }
 
-        public bool TryGetCryptHandler([NotNullWhen(true)] out CryptHandler? cryptHandler)
+        public bool TryGetCryptHandler(IPdfTokenScanner tokenScanner, [NotNullWhen(true)] out CryptHandler? cryptHandler)
         {
             cryptHandler = null;
 
@@ -71,15 +72,15 @@
                 return false;
             }
 
-            if (!Dictionary.TryGet(NameToken.Cf, out DictionaryToken cryptFilterDictionary))
+            if (!Dictionary.TryGet(NameToken.Cf, tokenScanner, out DictionaryToken? cryptFilterDictionary))
             {
                 return false;
             }
 
             var namedFilters = cryptFilterDictionary;
 
-            var streamFilterName = Dictionary.TryGet(NameToken.StmF, out NameToken streamFilterToken) ? streamFilterToken : NameToken.Identity;
-            var stringFilterName = Dictionary.TryGet(NameToken.StrF, out NameToken stringFilterToken) ? stringFilterToken : NameToken.Identity;
+            var streamFilterName = Dictionary.TryGet(NameToken.StmF, tokenScanner, out NameToken? streamFilterToken) ? streamFilterToken : NameToken.Identity;
+            var stringFilterName = Dictionary.TryGet(NameToken.StrF, tokenScanner, out NameToken? stringFilterToken) ? stringFilterToken : NameToken.Identity;
 
             if (streamFilterName != NameToken.Identity && !namedFilters.TryGet(streamFilterName, out _))
             {
@@ -91,7 +92,7 @@
                 throw new PdfDocumentEncryptedException($"String filter {stringFilterName} not found in crypt dictionary: {cryptFilterDictionary}.");
             }
 
-            cryptHandler = new CryptHandler(namedFilters, streamFilterName, stringFilterName);
+            cryptHandler = new CryptHandler(namedFilters, streamFilterName, stringFilterName, tokenScanner);
 
             return true;
         }
