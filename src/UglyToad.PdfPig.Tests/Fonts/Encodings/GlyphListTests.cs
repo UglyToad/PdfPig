@@ -121,5 +121,54 @@
             // Ok, so we know this is what the actual string is. Now lets encode that last value the C# way
             Assert.Equal("\u013B\u20AC\u0308\U0001040C", result);
         }
+
+        [Fact]
+        public async Task NameToUnicodeWorksFromManyThreads()
+        {
+            // The Adobe Glyph List is shared by all documents, which may be parsed in parallel.
+            var list = GlyphList.AdobeGlyphList;
+            const int threads = 8;
+
+            using var barrier = new Barrier(threads);
+            var lookups = Enumerable.Range(0, threads).Select(thread => Task.Factory.StartNew(() =>
+            {
+                barrier.SignalAndWait();
+                return CheckNames(list, thread);
+            }, TaskCreationOptions.LongRunning)).ToArray();
+
+            foreach (var errors in await Task.WhenAll(lookups))
+            {
+                Assert.Empty(errors);
+            }
+
+            Assert.Empty(CheckNames(list, threads));
+        }
+
+        private static List<string> CheckNames(GlyphList list, int thread)
+        {
+            const int count = 20_000;
+            var errors = new List<string>();
+
+            for (var i = 0; i < count; i++)
+            {
+                var suffix = thread * count + i;
+                var codePoint = 0x4E00 + suffix % 0x5000;
+
+                Check($"a.sc{suffix}", "a");
+                Check($"f_i.alt{suffix}", "fi");
+                Check($"uni{codePoint:X4}.{suffix}", ((char)codePoint).ToString());
+            }
+
+            return errors;
+
+            void Check(string name, string expected)
+            {
+                var actual = list.NameToUnicode(name);
+                if (actual != expected)
+                {
+                    errors.Add($"{name}: expected {expected}, got {actual}");
+                }
+            }
+        }
     }
 }
