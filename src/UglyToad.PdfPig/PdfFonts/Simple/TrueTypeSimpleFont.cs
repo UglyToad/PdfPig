@@ -22,6 +22,7 @@
         private readonly Dictionary<int, CharacterBoundingBox> boundingBoxCache = new();
 
         private readonly Dictionary<int, string> unicodeValuesCache = new Dictionary<int, string>();
+        private readonly Dictionary<int, string?> unicodeFromNameCache = new Dictionary<int, string?>();
 
         private readonly Encoding? encoding;
 
@@ -133,6 +134,11 @@
                 return false;
             }
 
+            if (unicodeFromNameCache.TryGetValue(characterCode, out value))
+            {
+                return value is not null;
+            }
+
             // If the font is a simple font that uses one of the predefined encodings MacRomanEncoding, MacExpertEncoding, or WinAnsiEncoding...
 
             //  Map the character code to a character name.
@@ -147,6 +153,7 @@
 
                     if (value is not null)
                     {
+                        unicodeFromNameCache[characterCode] = value;
                         return true;
                     }
                 }
@@ -155,8 +162,10 @@
             }
             catch
             {
-                return false;
+                value = null;
             }
+
+            unicodeFromNameCache[characterCode] = value;
 
             if (value != null)
             {

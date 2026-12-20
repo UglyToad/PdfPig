@@ -22,6 +22,7 @@
         private readonly ToUnicodeCMap toUnicodeCMap;
         private readonly IReadOnlyDictionary<string, StreamToken>? charProcs;
         private readonly Dictionary<int, CharacterBoundingBox> boundingBoxCache = new();
+        private readonly Dictionary<int, string?> unicodeFromNameCache = new();
 
         /// <summary>
         /// Type 3 fonts are usually unnamed.
@@ -89,6 +90,11 @@
                 return false;
             }
 
+            if (unicodeFromNameCache.TryGetValue(characterCode, out value))
+            {
+                return value is not null;
+            }
+
             var name = encoding.GetName(characterCode);
 
             // Type 3 glyph names are only keys into CharProcs (ISO 32000-1:2008, 9.6.6.3), so the number in
@@ -99,10 +105,15 @@
             if (HasCNumberComponent(name))
             {
                 value = ((char)characterCode).ToString();
-                return true;
+            }
+            else
+            {
+                TryGetUnicodeFromGlyphName(name, out value);
             }
 
-            return TryGetUnicodeFromGlyphName(name, out value);
+            unicodeFromNameCache[characterCode] = value;
+
+            return value is not null;
         }
 
         /// <summary>
