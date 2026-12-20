@@ -20,8 +20,6 @@
         private readonly IReadOnlyDictionary<string, string> nameToUnicode;
         private readonly IReadOnlyDictionary<string, string> unicodeToName;
 
-        private readonly Dictionary<string, string> oddNameToUnicodeCache = new Dictionary<string, string>();
-
         private static readonly Lazy<GlyphList> LazyAdobeGlyphList = new Lazy<GlyphList>(() => GlyphListFactory.Get("glyphlist", "additional"));
 
         /// <summary>
@@ -89,11 +87,6 @@
             if (nameToUnicode.TryGetValue(name, out var unicodeValue))
             {
                 return unicodeValue;
-            }
-
-            if (oddNameToUnicodeCache.TryGetValue(name, out var result))
-            {
-                return result;
             }
 
             string? unicode;
@@ -176,8 +169,6 @@
             {
                 return null;
             }
-
-            oddNameToUnicodeCache[name] = unicode;
 
             return unicode;
         }
