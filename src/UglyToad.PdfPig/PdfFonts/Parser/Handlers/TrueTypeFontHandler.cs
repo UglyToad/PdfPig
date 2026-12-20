@@ -177,7 +177,9 @@
                                  && font.TableRegister.PostScriptTable?.GlyphNames != null)
             {
                 var postscript = font.TableRegister.PostScriptTable;
-                var macRomanCMap = font.MacRomanCMap;
+                // Mac Roman names only for symbolic fonts without an Encoding, as pdf.js does. For nonsymbolic
+                // fonts readers assume WinAnsi or StandardEncoding instead.
+                var macRomanCMap = descriptor.Flags.HasFlag(FontDescriptorFlags.Symbolic) ? font.MacRomanCMap : null;
                 var cmapSubTables = font.TableRegister.CMapTable.SubTables;
 
                 // Synthesize an encoding
@@ -219,6 +221,12 @@
         /// statement of what a code means. That statement is only used when nothing in the font contradicts it:
         /// the glyph resolved for the code, every (3,0) symbol subtable (code, F000, F100, F200, as drawn) and
         /// every Unicode subtable (the glyph of the character the name stands for) must all be the (1,0) glyph.
+        /// <para>
+        /// Trade-off: in a font with only a (1,0) and a (3,0) subtable none of these checks can fire, so codes
+        /// 0x80-0xFF are read as Mac OS Roman. 9.6.6.4 recommends that layout for symbolic fonts, where the (1,0)
+        /// keys are plain bytes; a producer that writes WinAnsi codes into it gets Mac Roman text. pdf.js makes
+        /// the same choice for symbolic fonts without an Encoding.
+        /// </para>
         /// </summary>
         internal static string? GetMacRomanGlyphName(
             int characterCode,
@@ -237,7 +245,8 @@
                 return null;
             }
 
-            if (!MacRomanEncoding.Instance.CodeToNameMap.TryGetValue(characterCode, out var name) || name is null)
+            // The (1,0) subtable is keyed by Mac OS Roman codes (PDF 32000-1 9.6.6.4, Table 115).
+            if (!MacOsRomanEncoding.Instance.CodeToNameMap.TryGetValue(characterCode, out var name) || name is null)
             {
                 return null;
             }
@@ -254,9 +263,10 @@
                 if (subTable.PlatformId == TrueTypeCMapPlatform.Windows && subTable.EncodingId == 0)
                 {
                     glyph = subTable.CharacterCodeToGlyphIndex(characterCode);
-                    if (glyph == 0) glyph = subTable.CharacterCodeToGlyphIndex(characterCode + 0xF000);
-                    if (glyph == 0) glyph = subTable.CharacterCodeToGlyphIndex(characterCode + 0xF100);
-                    if (glyph == 0) glyph = subTable.CharacterCodeToGlyphIndex(characterCode + 0xF200);
+                    for (var high = 0xF000; glyph == 0 && high <= 0xF200; high += 0x100)
+                    {
+                        glyph = subTable.CharacterCodeToGlyphIndex(characterCode + high);
+                    }
                 }
                 else if (subTable.PlatformId == TrueTypeCMapPlatform.Unicode
                          || (subTable.PlatformId == TrueTypeCMapPlatform.Windows
