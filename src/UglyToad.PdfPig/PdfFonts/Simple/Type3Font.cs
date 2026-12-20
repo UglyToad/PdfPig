@@ -22,6 +22,7 @@
         private readonly ToUnicodeCMap toUnicodeCMap;
         private readonly IReadOnlyDictionary<string, StreamToken>? charProcs;
         private readonly Dictionary<int, CharacterBoundingBox> boundingBoxCache = new();
+        private readonly Dictionary<int, string?> unicodeFromNameCache = new();
 
         /// <summary>
         /// Type 3 fonts are usually unnamed.
@@ -89,6 +90,11 @@
                 return false;
             }
 
+            if (unicodeFromNameCache.TryGetValue(characterCode, out value))
+            {
+                return value is not null;
+            }
+
             try
             {
                 var name = encoding.GetName(characterCode);
@@ -96,8 +102,10 @@
             }
             catch
             {
-                return false;
+                value = null;
             }
+
+            unicodeFromNameCache[characterCode] = value;
 
             return value is not null;
         }

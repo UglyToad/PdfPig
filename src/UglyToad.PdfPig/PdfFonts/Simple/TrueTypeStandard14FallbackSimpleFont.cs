@@ -29,6 +29,8 @@
         private readonly MetricOverrides overrides;
         private readonly SubstituteFont? substitute;
         private readonly bool isZapfDingbats;
+        private readonly Dictionary<int, string?> unicodeFromNameCache = new Dictionary<int, string?>();
+        private readonly Dictionary<int, CharacterBoundingBox> boundingBoxCache = new Dictionary<int, CharacterBoundingBox>();
 
         public NameToken? Name { get; }
 
@@ -96,7 +98,10 @@
 
         public bool TryGetUnicode(int characterCode, [NotNullWhen(true)] out string? value)
         {
-            value = null;
+            if (unicodeFromNameCache.TryGetValue(characterCode, out value))
+            {
+                return value is not null;
+            }
 
             // If the font is a simple font that uses one of the predefined encodings MacRomanEncoding, MacExpertEncoding, or WinAnsiEncoding...
 
@@ -111,13 +116,26 @@
             }
             catch
             {
-                return false;
+                value = null;
             }
 
-            return true;
+            unicodeFromNameCache[characterCode] = value;
+
+            return value is not null;
         }
 
         public CharacterBoundingBox GetBoundingBox(int characterCode)
+        {
+            if (!boundingBoxCache.TryGetValue(characterCode, out var result))
+            {
+                result = ComputeBoundingBox(characterCode);
+                boundingBoxCache[characterCode] = result;
+            }
+
+            return result;
+        }
+
+        private CharacterBoundingBox ComputeBoundingBox(int characterCode)
         {
             var width = 0.0;
 
