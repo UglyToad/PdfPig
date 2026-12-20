@@ -5,6 +5,7 @@ namespace UglyToad.PdfPig.Tests.Core
 
     public class ArrayPoolBufferWriterTests
     {
+        // Fails without the doubling only on .NET Framework (net471), where Rent returns exact sizes above 1 MB.
         [Fact]
         public void GrowsGeometricallyPastOneMegabyte()
         {
