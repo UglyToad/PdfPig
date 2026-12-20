@@ -139,6 +139,7 @@
             // Each field is read once, the first time it is reached. Fields without a parent go first so they keep
             // their kids when a kid is also listed here; a listed field already reached as a kid is not repeated.
             var visited = new HashSet<IndirectReference>();
+            var readKids = new HashSet<IndirectReference>();
             var fields = new Dictionary<IndirectReference, AcroFieldBase>(fieldsArray.Length);
 
             foreach (var root in roots.Where(r => !r.dictionary.ContainsKey(NameToken.Parent))
@@ -149,14 +150,40 @@
                     continue;
                 }
 
-                fields[root.reference] = GetAcroField(root.dictionary, catalog, new List<DictionaryToken>(0), visited);
+                fields[root.reference] = GetAcroField(root.dictionary, catalog, new List<DictionaryToken>(0), visited, readKids);
             }
 
             return new AcroForm(acroDictionary, signatureFlags, needAppearances, fields);
         }
 
+        // Marks the references that lead from /Kids to the array as read. False if one of them was read before, so that
+        // fields reaching one array through references of their own share it too, or if the chain is implausibly long.
+        private bool IsFirstReadOfKids(DictionaryToken fieldDictionary, HashSet<IndirectReference> readKids)
+        {
+            fieldDictionary.TryGet(NameToken.Kids, out IToken? kids);
+
+            for (var i = 0; kids is IndirectReferenceToken reference; i++)
+            {
+                if (i == MaxFieldDepth || !readKids.Add(reference.Data))
+                {
+                    return false;
+                }
+
+                try
+                {
+                    kids = tokenScanner.Get(reference.Data)?.Data;
+                }
+                catch
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
         private AcroFieldBase GetAcroField(DictionaryToken fieldDictionary, Catalog catalog,
-            IReadOnlyList<DictionaryToken> parentDictionaries, HashSet<IndirectReference> visited)
+            IReadOnlyList<DictionaryToken> parentDictionaries, HashSet<IndirectReference> visited, HashSet<IndirectReference> readKids)
         {
             var (combinedFieldDictionary, inheritsValue) = CreateInheritedDictionary(fieldDictionary, parentDictionaries);
 
@@ -167,7 +194,15 @@
 
             var kids = new List<(bool hasParent, IndirectReference reference, DictionaryToken dictionary)>();
 
-            if (fieldDictionary.TryGetOptionalTokenDirect(NameToken.Kids, tokenScanner, out ArrayToken? kidsToken))
+            // A field at the depth limit could not add its kids. A kids array that several fields share is read once:
+            // its kids were reached through the first of them.
+            ArrayToken? kidsToken = null;
+            if (parentDictionaries.Count + 1 < MaxFieldDepth && IsFirstReadOfKids(fieldDictionary, readKids))
+            {
+                fieldDictionary.TryGetOptionalTokenDirect(NameToken.Kids, tokenScanner, out kidsToken);
+            }
+
+            if (kidsToken is not null)
             {
                 foreach (var kid in kidsToken.Data)
                 {
@@ -229,7 +264,7 @@
                     continue;
                 }
 
-                children.Add(GetAcroField(kid.dictionary, catalog, newParentDictionaries, visited));
+                children.Add(GetAcroField(kid.dictionary, catalog, newParentDictionaries, visited, readKids));
             }
 
             var fieldFlags = (uint) (fieldFlagsToken?.Long ?? 0);
