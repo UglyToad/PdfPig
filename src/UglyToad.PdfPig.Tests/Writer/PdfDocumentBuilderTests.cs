@@ -930,6 +930,13 @@
 
                 Assert.Equal(text, page1.Text);
                 Assert.Equal(new[] { "1", "\U00020BB7", "2" }, page1.Letters.Select(x => x.Value));
+
+                var pointComparer = new PointComparer(new DoubleComparer(0.01));
+                for (var i = 0; i < letters.Count; i++)
+                {
+                    Assert.Equal(letters[i].Location, page1.Letters[i].Location, pointComparer);
+                    Assert.Equal(letters[i].BoundingBox.TopRight, page1.Letters[i].BoundingBox.TopRight, pointComparer);
+                }
             }
         }
 

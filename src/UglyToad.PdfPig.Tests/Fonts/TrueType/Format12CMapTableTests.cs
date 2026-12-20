@@ -1,5 +1,6 @@
 namespace UglyToad.PdfPig.Tests.Fonts.TrueType
 {
+    using System.Buffers.Binary;
     using PdfPig.Core;
     using PdfPig.Fonts.TrueType;
     using PdfPig.Fonts.TrueType.Parser;
@@ -60,6 +61,42 @@ namespace UglyToad.PdfPig.Tests.Fonts.TrueType
 
             Assert.Equal(0, font.WindowsUnicodeFullCMap.CharacterCodeToGlyphIndex(SupplementaryCodePoint + 1));
             Assert.Equal(0, font.WindowsUnicodeFullCMap.CharacterCodeToGlyphIndex('A'));
+        }
+
+        [Fact]
+        public void GroupCountBeyondTheLengthIsNotTrusted()
+        {
+            var font = ParseWithFormat12Header(40, 3);
+
+            Assert.Equal(font.WindowsUnicodeCMap.CharacterCodeToGlyphIndex('7'), font.WindowsUnicodeFullCMap.CharacterCodeToGlyphIndex(SupplementaryCodePoint));
+        }
+
+        [Fact]
+        public void ReadsNoMoreGroupsThanTheDataHolds()
+        {
+            // Format 12 header after the format number, claiming a million groups with no group data.
+            var bytes = new byte[14];
+            BinaryPrimitives.WriteUInt32BigEndian(bytes.AsSpan(2), 16 + (12 * 1_000_000));
+            BinaryPrimitives.WriteUInt32BigEndian(bytes.AsSpan(10), 1_000_000);
+
+            var table = SegmentedCoverageCMapTable.Load(new TrueTypeDataBytes(bytes), TrueTypeCMapPlatform.Windows, 10);
+
+            using (var stream = new System.IO.MemoryStream())
+            {
+                table.Write(stream);
+                Assert.Equal(16, stream.Length);
+            }
+        }
+
+        private static TrueTypeFont ParseWithFormat12Header(uint length, uint numberOfGroups)
+        {
+            var bytes = TrueTypeTestHelper.GetFileBytes("Roboto-Regular-Subset-Digits-Supplementary");
+
+            // The (3, 10) format 12 sub-table is at offset 472: format, reserved, length, language, number of groups.
+            BinaryPrimitives.WriteUInt32BigEndian(bytes.AsSpan(472 + 4), length);
+            BinaryPrimitives.WriteUInt32BigEndian(bytes.AsSpan(472 + 12), numberOfGroups);
+
+            return TrueTypeFontParser.Parse(new TrueTypeDataBytes(new MemoryInputBytes(bytes)));
         }
     }
 }

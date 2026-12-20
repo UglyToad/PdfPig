@@ -95,11 +95,10 @@ namespace UglyToad.PdfPig.Fonts.TrueType.Tables.CMapSubTables
             var language = data.ReadUnsignedInt();
             var numberOfGroups = data.ReadUnsignedInt();
 
-            var maximumGroups = length < HeaderLength ? 0 : (length - HeaderLength) / GroupLength;
-            if (numberOfGroups > maximumGroups)
-            {
-                throw new InvalidFontFormatException($"A format 12 cmap sub-table of {length} bytes cannot hold {numberOfGroups} groups.");
-            }
+            // Read only the groups both the sub-table length and the remaining font data can hold.
+            long maximumGroups = length < HeaderLength ? 0 : (length - HeaderLength) / GroupLength;
+            var remainingGroups = Math.Max(0, data.Length - data.Position) / GroupLength;
+            numberOfGroups = (uint)Math.Min(numberOfGroups, Math.Min(maximumGroups, remainingGroups));
 
             var starts = new uint[numberOfGroups];
             var ends = new uint[numberOfGroups];
