@@ -22,6 +22,7 @@ namespace UglyToad.PdfPig.PdfFonts.Simple
         private static readonly TransformationMatrix DefaultTransformationMatrix = TransformationMatrix.FromValues(0.001, 0, 0, 0.001, 0, 0);
 
         private readonly Dictionary<int, CharacterBoundingBox> cachedBoundingBoxes = new Dictionary<int, CharacterBoundingBox>();
+        private readonly Dictionary<int, string?> unicodeFromNameCache = new Dictionary<int, string?>();
 
         private readonly int firstChar;
 
@@ -197,6 +198,11 @@ namespace UglyToad.PdfPig.PdfFonts.Simple
                 }
             }
 
+            if (unicodeFromNameCache.TryGetValue(characterCode, out value))
+            {
+                return value is not null;
+            }
+
             var name = encoding.GetName(characterCode);
 
             try
@@ -205,8 +211,10 @@ namespace UglyToad.PdfPig.PdfFonts.Simple
             }
             catch
             {
-                return false;
+                value = null;
             }
+
+            unicodeFromNameCache[characterCode] = value;
 
             return value is not null;
         }
