@@ -328,7 +328,7 @@
             /// <summary>
             /// The Unicode code point represented by this mapping.
             /// </summary>
-            public int RepresentsCodePoint { get; }
+            internal int RepresentsCodePoint { get; }
 
             /// <summary>
             /// Create a new <see cref="OldToNewGlyphIndex"/>.
@@ -341,7 +341,7 @@
             /// <summary>
             /// Create a new <see cref="OldToNewGlyphIndex"/> for a Unicode code point.
             /// </summary>
-            public OldToNewGlyphIndex(ushort oldIndex, ushort newIndex, int representsCodePoint)
+            internal OldToNewGlyphIndex(ushort oldIndex, ushort newIndex, int representsCodePoint)
             {
                 OldIndex = oldIndex;
                 NewIndex = (byte)newIndex;

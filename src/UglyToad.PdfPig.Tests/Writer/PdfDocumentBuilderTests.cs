@@ -941,6 +941,22 @@
         }
 
         [Fact]
+        public void SimpleFontSuggestsACompositeFontForACharacterOutsideTheBasicMultilingualPlane()
+        {
+            var builder = new PdfDocumentBuilder();
+            var page = builder.AddPage(PageSize.A4);
+
+            var trueType = builder.AddTrueTypeFont(TrueTypeTestHelper.GetFileBytes("Roboto-Regular-Subset-Digits-Supplementary.ttf"));
+            var standard14 = builder.AddStandard14Font(Standard14Font.Helvetica);
+
+            foreach (var font in new[] { trueType, standard14 })
+            {
+                var exception = Assert.Throws<InvalidOperationException>(() => page.AddText("1\U00020BB7", 12, new PdfPoint(30, page.PageSize.Height - 50), font));
+                Assert.Contains(nameof(PdfDocumentBuilder.AddCompositeTrueTypeFont), exception.Message);
+            }
+        }
+
+        [Fact]
         public void CompositeTrueTypeFontThrowsForLoneSurrogate()
         {
             var builder = new PdfDocumentBuilder();

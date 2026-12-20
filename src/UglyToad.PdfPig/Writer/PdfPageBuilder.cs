@@ -1166,6 +1166,12 @@
                 var codePoint = CodePointAt(text, i);
                 var value = text.Substring(i, CodePointLength(text, i));
 
+                if (font is not CompositeTrueTypeWritingFont)
+                {
+                    // Say why a simple font cannot write the character before the lookups below fail with a less helpful message.
+                    SimpleFontCharacter.ThrowIfNotWritable(codePoint);
+                }
+
                 if (!font.TryGetBoundingBox(codePoint, out var rect))
                 {
                     throw new InvalidOperationException($"The font does not contain a character: '{value}' (0x{codePoint:X}).");
