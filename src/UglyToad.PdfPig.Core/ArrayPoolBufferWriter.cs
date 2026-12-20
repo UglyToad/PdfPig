@@ -105,7 +105,9 @@ public sealed class ArrayPoolBufferWriter<T> : IBufferWriter<T>, IDisposable
 
         if (sizeHint > RemainingBytes)
         {
-            var doubled = buffer.Length > int.MaxValue / 2 ? int.MaxValue : buffer.Length * 2;
+            // ArrayPool rounds up only to its largest bucket (1 MB on .NET Framework);
+            // past that Rent returns the exact size, so double here.
+            var doubled = (int)Math.Min(buffer.Length * 2L, 0x7FFFFFC7); // same as Array.MaxLength
             var newBuffer = ArrayPool<T>.Shared.Rent(Math.Max(position + sizeHint, Math.Max(doubled, 512)));
 
             if (buffer.Length != 0)
