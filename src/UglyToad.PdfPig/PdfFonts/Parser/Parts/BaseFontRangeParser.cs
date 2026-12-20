@@ -56,9 +56,10 @@
                         throw new InvalidOperationException();
                 }
 
-                // A code is at most 4 bytes long (ISO 32000-2, 9.7.6.2). Skip ranges with longer codes: they do not fit
-                // the integer keys of the map, and each code of the range would be compared and converted byte by byte.
-                if (lowSourceCode.Bytes.Length > 4 || highSourceCode.Bytes.Length > 4)
+                // A code is at most 4 bytes long (ISO 32000-2, 9.7.6.2) and a destination string at most 512 bytes (9.10.3).
+                // Skip ranges that break either: longer codes do not fit the integer keys of the map, and each code of the
+                // range stores its own copy of the destination, so a long one would use memory far beyond its size in the file.
+                if (lowSourceCode.Bytes.Length > 4 || highSourceCode.Bytes.Length > 4 || destinationBytes?.Length > 512)
                 {
                     continue;
                 }
@@ -114,7 +115,7 @@
 
         private static void Increment(Span<byte> data, int position)
         {
-            // Carry through trailing 0xFF bytes in a loop rather than by recursion: a destination can be any length.
+            // Carry through trailing 0xFF bytes in a loop rather than by recursion: a destination can be 512 bytes long.
             while (position > 0 && (data[position] & 0xFF) == 255)
             {
                 data[position] = 0;

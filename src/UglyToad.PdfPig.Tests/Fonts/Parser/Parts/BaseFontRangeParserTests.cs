@@ -94,8 +94,9 @@
         [Fact]
         public void CanParseADestinationThatCarriesThroughManyBytes()
         {
-            // <00 FF FF ... FF> of 500,000 bytes. Carrying into its first byte used to recurse once per byte.
-            const int length = 500_000;
+            // <00 FF FF ... FF> of 512 bytes, the longest destination allowed. Carrying into its first byte used to recurse
+            // once per byte.
+            const int length = 512;
             var input = StringBytesTestConverter.Scanner("<41> <42> <00" + new string('F', 2 * (length - 1)) + ">");
 
             var builder = new CharacterMapBuilder();
@@ -126,6 +127,23 @@
             Assert.Equal(2, builder.BaseFontCharacterMap.Count);
             Assert.Equal("a", builder.BaseFontCharacterMap[0x44]);
             Assert.Equal("b", builder.BaseFontCharacterMap[0x45]);
+        }
+
+        [Fact]
+        public void SkipsRangesWithDestinationsLongerThan512Bytes()
+        {
+            // The whole budget of range codes, each of which would store its own copy of a 513-byte destination, then a
+            // range with a short destination.
+            var input = StringBytesTestConverter.Scanner(
+                "<00000000> <0001FFFF> <" + new string('0', 2 * 513) + "> <41> <42> <0061>");
+
+            var builder = new CharacterMapBuilder();
+
+            parser.Parse(new NumericToken(2), input.scanner, builder);
+
+            Assert.Equal(2, builder.BaseFontCharacterMap.Count);
+            Assert.Equal("a", builder.BaseFontCharacterMap[0x41]);
+            Assert.Equal("b", builder.BaseFontCharacterMap[0x42]);
         }
 
         [Theory]
