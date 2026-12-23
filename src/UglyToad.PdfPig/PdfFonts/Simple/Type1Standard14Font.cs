@@ -20,6 +20,8 @@ namespace UglyToad.PdfPig.PdfFonts.Simple
         private readonly Encoding encoding;
         private readonly bool isZapfDingbats;
         private readonly SubstituteFont? substituteProgram;
+        private readonly Dictionary<int, string?> unicodeFromNameCache = new Dictionary<int, string?>();
+        private readonly Dictionary<int, CharacterBoundingBox> boundingBoxCache = new Dictionary<int, CharacterBoundingBox>();
 
         public NameToken Name { get; }
 
@@ -78,7 +80,10 @@ namespace UglyToad.PdfPig.PdfFonts.Simple
 
         public bool TryGetUnicode(int characterCode, [NotNullWhen(true)] out string? value)
         {
-            value = null;
+            if (unicodeFromNameCache.TryGetValue(characterCode, out value))
+            {
+                return value is not null;
+            }
 
             var name = encoding.GetName(characterCode);
 
@@ -95,6 +100,7 @@ namespace UglyToad.PdfPig.PdfFonts.Simple
 
                     if (value is not null)
                     {
+                        unicodeFromNameCache[characterCode] = value;
                         return true;
                     }
                 }
@@ -103,20 +109,31 @@ namespace UglyToad.PdfPig.PdfFonts.Simple
             }
             catch
             {
-                return false;
+                value = null;
             }
+
+            unicodeFromNameCache[characterCode] = value;
 
             return value is not null;
         }
 
         public CharacterBoundingBox GetBoundingBox(int characterCode)
         {
+            if (boundingBoxCache.TryGetValue(characterCode, out var cached))
+            {
+                return cached;
+            }
+
             var (boundingBox, advanceWidth) = GetBoundingBoxInGlyphSpace(characterCode);
 
             boundingBox = fontMatrix.Transform(boundingBox);
             advanceWidth = fontMatrix.TransformX(advanceWidth);
 
-            return new CharacterBoundingBox(boundingBox, advanceWidth);
+            var result = new CharacterBoundingBox(boundingBox, advanceWidth);
+
+            boundingBoxCache[characterCode] = result;
+
+            return result;
         }
 
         private (PdfRectangle bounds, double advanceWidth) GetBoundingBoxInGlyphSpace(int characterCode)
