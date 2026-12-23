@@ -23,10 +23,17 @@
             this.metrics = metrics;
         }
 
-        public bool TryGetBoundingBox(char character, out PdfRectangle boundingBox)
+        public bool TryGetBoundingBox(int codePoint, out PdfRectangle boundingBox)
         {
             boundingBox = default(PdfRectangle);
 
+            // The standard 14 fonts have no glyph outside the Basic Multilingual Plane.
+            if (codePoint < 0 || codePoint > char.MaxValue)
+            {
+                return false;
+            }
+
+            var character = (char)codePoint;
             int code = CodeMapIfUnicode(character);
             if (code == -1)
             {
@@ -50,11 +57,11 @@
             return true;
         }
 
-        public bool TryGetAdvanceWidth(char character, out double width)
+        public bool TryGetAdvanceWidth(int codePoint, out double width)
         {
             width = 0;
 
-            if (!TryGetBoundingBox(character, out var bbox))
+            if (!TryGetBoundingBox(codePoint, out var bbox))
             {
                 return false;
             }
@@ -99,9 +106,9 @@
             return result;
         }
 
-        public void AppendCharacterCode(char character, List<byte> textBytes)
+        public void AppendCharacterCode(int codePoint, List<byte> textBytes)
         {
-            textBytes.Add(GetValueForCharacter(character));
+            textBytes.Add(GetValueForCharacter(SimpleFontCharacter.Of(codePoint)));
         }
 
         private byte GetValueForCharacter(char character)

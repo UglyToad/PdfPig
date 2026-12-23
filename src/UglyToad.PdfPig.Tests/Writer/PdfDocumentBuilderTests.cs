@@ -905,6 +905,69 @@
         }
 
         [Fact]
+        public void CanWriteCharacterOutsideTheBasicMultilingualPlaneWithCompositeTrueTypeFont()
+        {
+            var builder = new PdfDocumentBuilder();
+            var page = builder.AddPage(PageSize.A4);
+
+            var font = builder.AddCompositeTrueTypeFont(TrueTypeTestHelper.GetFileBytes("Roboto-Regular-Subset-Digits-Supplementary.ttf"));
+
+            // U+20BB7 is a surrogate pair in UTF-16.
+            const string text = "1\U00020BB72";
+            var letters = page.AddText(text, 12, new PdfPoint(30, page.PageSize.Height - 50), font);
+
+            Assert.Equal(new[] { "1", "\U00020BB7", "2" }, letters.Select(x => x.Value));
+            // The test font maps U+20BB7 to the glyph of '7', so it advances as far.
+            var seven = page.MeasureText("7", 12, new PdfPoint(0, 0), font)[0];
+            Assert.Equal(seven.EndBaseLine.X - seven.StartBaseLine.X, letters[1].EndBaseLine.X - letters[1].StartBaseLine.X, 3);
+
+            var bytes = builder.Build();
+            WriteFile(nameof(CanWriteCharacterOutsideTheBasicMultilingualPlaneWithCompositeTrueTypeFont), bytes);
+
+            using (var document = PdfDocument.Open(bytes))
+            {
+                var page1 = document.GetPage(1);
+
+                Assert.Equal(text, page1.Text);
+                Assert.Equal(new[] { "1", "\U00020BB7", "2" }, page1.Letters.Select(x => x.Value));
+
+                var pointComparer = new PointComparer(new DoubleComparer(0.01));
+                for (var i = 0; i < letters.Count; i++)
+                {
+                    Assert.Equal(letters[i].Location, page1.Letters[i].Location, pointComparer);
+                    Assert.Equal(letters[i].BoundingBox.TopRight, page1.Letters[i].BoundingBox.TopRight, pointComparer);
+                }
+            }
+        }
+
+        [Fact]
+        public void SimpleFontSuggestsACompositeFontForACharacterOutsideTheBasicMultilingualPlane()
+        {
+            var builder = new PdfDocumentBuilder();
+            var page = builder.AddPage(PageSize.A4);
+
+            var trueType = builder.AddTrueTypeFont(TrueTypeTestHelper.GetFileBytes("Roboto-Regular-Subset-Digits-Supplementary.ttf"));
+            var standard14 = builder.AddStandard14Font(Standard14Font.Helvetica);
+
+            foreach (var font in new[] { trueType, standard14 })
+            {
+                var exception = Assert.Throws<InvalidOperationException>(() => page.AddText("1\U00020BB7", 12, new PdfPoint(30, page.PageSize.Height - 50), font));
+                Assert.Contains(nameof(PdfDocumentBuilder.AddCompositeTrueTypeFont), exception.Message);
+            }
+        }
+
+        [Fact]
+        public void CompositeTrueTypeFontThrowsForLoneSurrogate()
+        {
+            var builder = new PdfDocumentBuilder();
+            var page = builder.AddPage(PageSize.A4);
+
+            var font = builder.AddCompositeTrueTypeFont(TrueTypeTestHelper.GetFileBytes("Roboto-Regular-Subset-Digits-Supplementary.ttf"));
+
+            Assert.Throws<InvalidOperationException>(() => page.AddText("1\uD842", 12, new PdfPoint(30, page.PageSize.Height - 50), font));
+        }
+
+        [Fact]
         public void CompositeTrueTypeFontLettersAreReadBackWhereTheyWereWritten()
         {
             var builder = new PdfDocumentBuilder();

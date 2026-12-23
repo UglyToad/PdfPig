@@ -30,14 +30,28 @@
             this.fontFileBytes = fontFileBytes;
         }
 
-        public bool TryGetBoundingBox(char character, out PdfRectangle boundingBox)
+        public bool TryGetBoundingBox(int codePoint, out PdfRectangle boundingBox)
         {
-            return font.TryGetBoundingBox(character, out boundingBox);
+            // A simple font has 1-byte character codes and a ToUnicode CMap keyed by UTF-16 code unit, so it writes only the
+            // Basic Multilingual Plane even when the font's cmap maps more.
+            if (codePoint < 0 || codePoint > char.MaxValue)
+            {
+                boundingBox = default;
+                return false;
+            }
+
+            return font.TryGetBoundingBox(codePoint, out boundingBox);
         }
 
-        public bool TryGetAdvanceWidth(char character, out double width)
+        public bool TryGetAdvanceWidth(int codePoint, out double width)
         {
-            return font.TryGetAdvanceWidth(character, out width);
+            if (codePoint < 0 || codePoint > char.MaxValue)
+            {
+                width = 0;
+                return false;
+            }
+
+            return font.TryGetAdvanceWidth(codePoint, out width);
         }
 
         public TransformationMatrix GetFontMatrix()
@@ -135,9 +149,9 @@
             return writer.WriteToken(token);
         }
 
-        public void AppendCharacterCode(char character, List<byte> textBytes)
+        public void AppendCharacterCode(int codePoint, List<byte> textBytes)
         {
-            textBytes.Add(GetValueForCharacter(character));
+            textBytes.Add(GetValueForCharacter(SimpleFontCharacter.Of(codePoint)));
         }
 
         private byte GetValueForCharacter(char character)

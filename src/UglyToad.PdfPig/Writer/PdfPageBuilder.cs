@@ -545,15 +545,15 @@
             currentStream.Add(new SetFontAndSize(fontName, fontSize));
             currentStream.Add(new MoveToNextLineWithOffset(position.X, position.Y));
             var bytesPerShow = new List<byte>();
-            foreach (var letter in text)
+            for (var i = 0; i < text.Length; i += CodePointLength(text, i))
             {
-                if (char.IsWhiteSpace(letter))
+                if (char.IsWhiteSpace(text, i))
                 {
                     currentStream.Add(new ShowText(bytesPerShow.ToArray()));
                     bytesPerShow.Clear();
                 }
 
-                fontProgram.AppendCharacterCode(letter, bytesPerShow);
+                fontProgram.AppendCharacterCode(CodePointAt(text, i), bytesPerShow);
             }
 
             if (bytesPerShow.Count > 0)
@@ -1161,18 +1161,25 @@
 
             textSequence++;
 
-            for (var i = 0; i < text.Length; i++)
+            for (var i = 0; i < text.Length; i += CodePointLength(text, i))
             {
-                var c = text[i];
+                var codePoint = CodePointAt(text, i);
+                var value = text.Substring(i, CodePointLength(text, i));
 
-                if (!font.TryGetBoundingBox(c, out var rect))
+                if (font is not CompositeTrueTypeWritingFont)
                 {
-                    throw new InvalidOperationException($"The font does not contain a character: '{c}' (0x{(int)c:X}).");
+                    // Say why a simple font cannot write the character before the lookups below fail with a less helpful message.
+                    SimpleFontCharacter.ThrowIfNotWritable(codePoint);
                 }
 
-                if (!font.TryGetAdvanceWidth(c, out var charWidth))
+                if (!font.TryGetBoundingBox(codePoint, out var rect))
                 {
-                    throw new InvalidOperationException($"The font does not contain a character: {c}.");
+                    throw new InvalidOperationException($"The font does not contain a character: '{value}' (0x{codePoint:X}).");
+                }
+
+                if (!font.TryGetAdvanceWidth(codePoint, out var charWidth))
+                {
+                    throw new InvalidOperationException($"The font does not contain a character: {value}.");
                 }
 
                 var advanceRect = new PdfRectangle(0, 0, charWidth, 0);
@@ -1181,7 +1188,7 @@
                 var documentSpace = textMatrix.Transform(renderingMatrix.Transform(fontMatrix.Transform(rect)));
 
                 var letter = new Letter(
-                    c.ToString(),
+                    value,
                     documentSpace,
                     documentSpace,
                     advanceRect.BottomLeft,
@@ -1208,6 +1215,20 @@
             }
 
             return letters;
+        }
+
+        /// <summary>
+        /// The Unicode code point at an index of the text: a surrogate pair is one code point outside the Basic Multilingual
+        /// Plane, and a lone surrogate stays its own value, which no font maps.
+        /// </summary>
+        private static int CodePointAt(string text, int index)
+        {
+            return CodePointLength(text, index) == 2 ? char.ConvertToUtf32(text[index], text[index + 1]) : text[index];
+        }
+
+        private static int CodePointLength(string text, int index)
+        {
+            return char.IsHighSurrogate(text[index]) && index + 1 < text.Length && char.IsLowSurrogate(text[index + 1]) ? 2 : 1;
         }
 
         private static double RgbToDouble(byte value)

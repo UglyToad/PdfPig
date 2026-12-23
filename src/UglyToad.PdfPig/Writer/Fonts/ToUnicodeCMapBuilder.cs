@@ -26,18 +26,19 @@
         /// </summary>
         public static byte[] ConvertToCMapStream(IReadOnlyDictionary<char, byte> unicodeToCharacterCode)
         {
-            return ConvertToCMapStream(unicodeToCharacterCode.Select(x => new KeyValuePair<char, int>(x.Key, x.Value)).ToList(), 1);
+            return ConvertToCMapStream(unicodeToCharacterCode.Select(x => new KeyValuePair<int, int>(x.Key, x.Value)).ToList(), 1);
         }
 
         /// <summary>
-        /// Writes a ToUnicode CMap for a composite font with 2-byte character codes.
+        /// Writes a ToUnicode CMap for a composite font with 2-byte character codes. The keys are Unicode code points, and a
+        /// code point outside the Basic Multilingual Plane maps to its UTF-16 surrogate pair.
         /// </summary>
-        public static byte[] ConvertToCMapStream(IReadOnlyDictionary<char, ushort> unicodeToCharacterCode)
+        public static byte[] ConvertToCMapStream(IReadOnlyDictionary<int, ushort> unicodeToCharacterCode)
         {
-            return ConvertToCMapStream(unicodeToCharacterCode.Select(x => new KeyValuePair<char, int>(x.Key, x.Value)).ToList(), 2);
+            return ConvertToCMapStream(unicodeToCharacterCode.Select(x => new KeyValuePair<int, int>(x.Key, x.Value)).ToList(), 2);
         }
 
-        private static byte[] ConvertToCMapStream(IReadOnlyList<KeyValuePair<char, int>> unicodeToCharacterCode, int characterCodeLength)
+        private static byte[] ConvertToCMapStream(IReadOnlyList<KeyValuePair<int, int>> unicodeToCharacterCode, int characterCodeLength)
         {
             using var memoryStream = new MemoryStream();
 
@@ -98,13 +99,10 @@
                 for (var i = start; i < start + count; i++)
                 {
                     var keyValuePair = unicodeToCharacterCode[i];
-                    var unicodeInt = (ushort)keyValuePair.Key;
-                    var low = (byte)(unicodeInt >> 0);
-                    var high = (byte)(unicodeInt >> 8);
                     var from = characterCodeLength == 1
                         ? Hex.GetString([(byte)keyValuePair.Value])
                         : Hex.GetString([(byte)(keyValuePair.Value >> 8), (byte)keyValuePair.Value]);
-                    var to = Hex.GetString([high, low]);
+                    var to = Hex.GetString(ToUtf16BigEndian(keyValuePair.Key));
 
                     TokenWriter.WriteToken(new HexToken(from.AsSpan()), memoryStream);
                     TokenWriter.WriteToken(new HexToken(to.AsSpan()), memoryStream);
@@ -129,6 +127,24 @@
             memoryStream.WriteNewLine();
 
             return memoryStream.ToArray();
+        }
+
+        /// <summary>
+        /// The UTF-16BE bytes of a code point, which a ToUnicode CMap uses for the destination: 2 bytes for the Basic
+        /// Multilingual Plane, a 4-byte surrogate pair beyond it.
+        /// </summary>
+        private static byte[] ToUtf16BigEndian(int codePoint)
+        {
+            if (codePoint <= char.MaxValue)
+            {
+                return [(byte)(codePoint >> 8), (byte)codePoint];
+            }
+
+            var offset = codePoint - 0x10000;
+            var high = 0xD800 + (offset >> 10);
+            var low = 0xDC00 + (offset & 0x3FF);
+
+            return [(byte)(high >> 8), (byte)high, (byte)(low >> 8), (byte)low];
         }
     }
 }

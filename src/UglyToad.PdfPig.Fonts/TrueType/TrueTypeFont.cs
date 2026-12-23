@@ -39,6 +39,13 @@
         public ICMapSubTable WindowsUnicodeCMap { get; }
 
         /// <summary>
+        /// The cmap subtable for Windows Unicode full repertoire (3, 10), which also maps the characters outside the
+        /// Basic Multilingual Plane.
+        /// Can be <see langword="null" />.
+        /// </summary>
+        public ICMapSubTable WindowsUnicodeFullCMap { get; }
+
+        /// <summary>
         /// The cmap subtable for Mac Roman (1, 0).
         /// Can be <see langword="null" />.
         /// </summary>
@@ -88,6 +95,7 @@
             {
                 const int encodingSymbol = 0;
                 const int encodingUnicode = 1;
+                const int encodingUnicodeFull = 10;
                 const int encodingMacRoman = 0;
 
                 foreach (var subTable in TableRegister.CMapTable.SubTables)
@@ -103,6 +111,12 @@
                              && subTable.EncodingId == encodingUnicode)
                     {
                         WindowsUnicodeCMap = subTable;
+                    }
+                    else if (WindowsUnicodeFullCMap is null
+                             && subTable.PlatformId == TrueTypeCMapPlatform.Windows
+                             && subTable.EncodingId == encodingUnicodeFull)
+                    {
+                        WindowsUnicodeFullCMap = subTable;
                     }
                     else if (MacRomanCMap is null
                              && subTable.PlatformId == TrueTypeCMapPlatform.Macintosh
