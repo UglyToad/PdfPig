@@ -52,9 +52,9 @@
                             var width = ReadShort(stream, shortBuffer);
                             var numberOfComponents = stream.ReadByte();
 
-                            if (marker == JpegMarker.StartOfExtendedSequentialDctFrame && bpp != 8)
+                            if (bpp != 8)
                             {
-                                throw new InvalidOperationException($"An extended sequential JPEG must have 8 bits per component to be used in a PDF, got {bpp}.");
+                                throw new InvalidOperationException($"A JPEG must have 8 bits per component to be used in a PDF, got {bpp}.");
                             }
 
                             return new JpegInformation(width, height, bpp, numberOfComponents, hasAdobeMarker);

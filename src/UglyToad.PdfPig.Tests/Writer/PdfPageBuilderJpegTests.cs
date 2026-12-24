@@ -20,10 +20,15 @@ namespace UglyToad.PdfPig.Tests.Writer
             Assert.Equal(8, image.BitsPerComponent);
         }
 
-        [Fact]
-        public void RejectsExtendedSequentialJpegWithTwelveBits()
+        [Theory]
+        [InlineData(0xC0)]
+        [InlineData(0xC1)]
+        [InlineData(0xC2)]
+        public void RejectsJpegWithTwelveBits(byte startOfFrame)
         {
-            Assert.Throws<InvalidOperationException>(() => AddJpegAndReadImage(CreateJpeg(0xC1, components: 3, precision: 12)));
+            var exception = Assert.Throws<InvalidOperationException>(() => AddJpegAndReadImage(CreateJpeg(startOfFrame, components: 3, precision: 12)));
+
+            Assert.Contains("got 12", exception.Message);
         }
 
         [Theory]
@@ -35,6 +40,25 @@ namespace UglyToad.PdfPig.Tests.Writer
 
             Assert.True(image.ImageDictionary.TryGet(NameToken.Decode, out ArrayToken decode));
             Assert.Equal([1, 0, 1, 0, 1, 0, 1, 0], decode.Data.OfType<NumericToken>().Select(x => x.Int));
+        }
+
+        [Theory]
+        [InlineData(0)]
+        [InlineData(2)]
+        public void CallerCanKeepTheValuesOfCmykJpegWithAdobeMarker(byte transform)
+        {
+            var jpeg = CreateJpeg(0xC0, components: 4, CreateApp14("Adobe", 12, transform));
+
+            using var builder = new PdfDocumentBuilder();
+            var page = builder.AddPage(PageSize.A4);
+            page.AddJpeg(jpeg, new PdfRectangle(0, 0, 20, 10), invertAdobeCmyk: false);
+            page.AddJpeg(new MemoryStream(jpeg), new PdfRectangle(0, 0, 20, 10), invertAdobeCmyk: false);
+
+            using var document = PdfDocument.Open(builder.Build());
+            var images = document.GetPage(1).GetImages().ToArray();
+
+            Assert.Equal(2, images.Length);
+            Assert.All(images, x => Assert.False(x.ImageDictionary.ContainsKey(NameToken.Decode)));
         }
 
         [Theory]

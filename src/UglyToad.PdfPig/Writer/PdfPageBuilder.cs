@@ -602,13 +602,28 @@
         /// Adds the JPEG image represented by the input bytes at the specified location.
         /// </summary>
         /// <remarks>
-        /// A CMYK JPEG with an Adobe marker is expected to have inverted values, as Photoshop writes them.
+        /// A CMYK JPEG with an Adobe marker is expected to have inverted values, as Photoshop writes them. JPEG data from a PDF,
+        /// for example <see cref="IPdfImage.RawBytes"/>, often has normal values.
+        /// To keep them, use <see cref="AddJpeg(byte[], PdfRectangle, bool)"/> with invertAdobeCmyk set to false.
         /// </remarks>
-        public AddedImage AddJpeg(byte[] fileBytes, PdfRectangle placementRectangle)
+        public AddedImage AddJpeg(byte[] fileBytes, PdfRectangle placementRectangle) => AddJpeg(fileBytes, placementRectangle, true);
+
+        /// <summary>
+        /// Adds the JPEG image represented by the input bytes at the specified location.
+        /// </summary>
+        /// <param name="fileBytes">The bytes of the JPEG.</param>
+        /// <param name="placementRectangle">The size and location to draw the image on this page. If default, the size of the image in pixels.</param>
+        /// <param name="invertAdobeCmyk">
+        /// Whether to invert the values of a CMYK JPEG with an Adobe marker. Set to true for a JPEG file, as Photoshop writes inverted values.
+        /// For JPEG data from a PDF image, for example <see cref="IPdfImage.RawBytes"/>, set to true only if
+        /// <see cref="IPdfImage.Decode"/> is [1 0 1 0 1 0 1 0], and to false if it is empty.
+        /// Other JPEG images are never inverted.
+        /// </param>
+        public AddedImage AddJpeg(byte[] fileBytes, PdfRectangle placementRectangle, bool invertAdobeCmyk)
         {
             using (var stream = new MemoryStream(fileBytes))
             {
-                return AddJpeg(stream, placementRectangle);
+                return AddJpeg(stream, placementRectangle, invertAdobeCmyk);
             }
         }
 
@@ -616,9 +631,24 @@
         /// Adds the JPEG image represented by the input stream at the specified location.
         /// </summary>
         /// <remarks>
-        /// A CMYK JPEG with an Adobe marker is expected to have inverted values, as Photoshop writes them.
+        /// A CMYK JPEG with an Adobe marker is expected to have inverted values, as Photoshop writes them. JPEG data from a PDF,
+        /// for example <see cref="IPdfImage.RawBytes"/>, often has normal values.
+        /// To keep them, use <see cref="AddJpeg(Stream, PdfRectangle, bool)"/> with invertAdobeCmyk set to false.
         /// </remarks>
-        public AddedImage AddJpeg(Stream fileStream, PdfRectangle placementRectangle = default)
+        public AddedImage AddJpeg(Stream fileStream, PdfRectangle placementRectangle = default) => AddJpeg(fileStream, placementRectangle, true);
+
+        /// <summary>
+        /// Adds the JPEG image represented by the input stream at the specified location.
+        /// </summary>
+        /// <param name="fileStream">The stream with the JPEG.</param>
+        /// <param name="placementRectangle">The size and location to draw the image on this page. If default, the size of the image in pixels.</param>
+        /// <param name="invertAdobeCmyk">
+        /// Whether to invert the values of a CMYK JPEG with an Adobe marker. Set to true for a JPEG file, as Photoshop writes inverted values.
+        /// For JPEG data from a PDF image, for example <see cref="IPdfImage.RawBytes"/>, set to true only if
+        /// <see cref="IPdfImage.Decode"/> is [1 0 1 0 1 0 1 0], and to false if it is empty.
+        /// Other JPEG images are never inverted.
+        /// </param>
+        public AddedImage AddJpeg(Stream fileStream, PdfRectangle placementRectangle, bool invertAdobeCmyk)
         {
             var startFrom = fileStream.Position;
             var info = JpegHandler.GetInformation(fileStream);
@@ -666,10 +696,9 @@
                 {NameToken.Length, new NumericToken(data.Length)}
             };
 
-            if (info.NumberOfComponents == 4 && info.HasAdobeMarker)
+            if (invertAdobeCmyk && info.NumberOfComponents == 4 && info.HasAdobeMarker)
             {
-                // Photoshop and most other writers of CMYK JPEG files with an Adobe marker store inverted values.
-                // The file does not state this, and the DCTDecode filter does not invert them.
+                // The JPEG does not state whether its values are inverted, and the DCTDecode filter does not invert them.
                 imgDictionary[NameToken.Decode] = new ArrayToken(
                 [
                     new NumericToken(1), new NumericToken(0),
