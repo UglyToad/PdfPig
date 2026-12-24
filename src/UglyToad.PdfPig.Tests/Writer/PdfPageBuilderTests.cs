@@ -89,6 +89,31 @@
         }
 
 
+#if NET
+        [Theory]
+        [InlineData("IDAT")]
+        [InlineData("tEXt")]
+        public void AddPngWithAChunkLengthPastTheEndOfTheFileAllocatesLittle(string chunk)
+        {
+            // The signature and the IHDR chunk of a PNG, then a chunk that states 0x7FFFFF00 bytes but has 4.
+            var png = LoadPng("3-16bitGray.png").Take(33)
+                .Concat(new byte[] { 0x7F, 0xFF, 0xFF, 0x00 })
+                .Concat(System.Text.Encoding.ASCII.GetBytes(chunk))
+                .Concat(new byte[4])
+                .ToArray();
+
+            using var builder = new PdfDocumentBuilder();
+            var page = builder.AddPage(100, 100);
+
+            var before = GC.GetAllocatedBytesForCurrentThread();
+            var exception = Assert.Throws<InvalidOperationException>(() => page.AddPng(png, new PdfRectangle(0, 0, 10, 10)));
+            var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+            Assert.Contains("only found: 4", exception.Message);
+            Assert.InRange(allocated, 0, 1024 * 1024);
+        }
+#endif
+
         [Fact]
         public void CanAddPngTestPattern1()
         {
