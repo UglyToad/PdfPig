@@ -55,6 +55,12 @@
                             break;
                         }
 
+                        // The length comes from the file, so compare it with the rest of the stream before allocating it.
+                        if (stream.CanSeek && header.Length > stream.Length - stream.Position)
+                        {
+                            throw new InvalidOperationException($"Did not read {header.Length} bytes for the {header} header, only found: {stream.Length - stream.Position}.");
+                        }
+
                         var bytes = new byte[header.Length];
                         var read = stream.Read(bytes, 0, bytes.Length);
                         if (read != bytes.Length)
