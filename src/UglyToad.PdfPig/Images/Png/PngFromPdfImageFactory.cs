@@ -93,7 +93,9 @@
                 var isRgb = !isCmyk && numberOfComponents == 3;
 
                 bool hasMask = TryGenerateSoftMask(image, out var softMask);
-                bool reverseMask = hasMask && image.MaskImage!.NeedsReverseDecode();
+
+                // A sample of 1 is opaque in a soft mask, but masks the pixel out in an explicit mask (ISO 32000-1, 8.9.6.2 and 8.9.6.3).
+                bool reverseMask = hasMask && image.MaskImage!.IsImageMask != image.MaskImage.NeedsReverseDecode();
 
                 var width = image.WidthInSamples;
                 var height = image.HeightInSamples;

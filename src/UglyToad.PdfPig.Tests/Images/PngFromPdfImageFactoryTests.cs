@@ -352,6 +352,32 @@
         }
 
         [Theory]
+        [InlineData("", 255, 0)]
+        [InlineData("/Decode [0 1]", 255, 0)]
+        [InlineData("/Decode [1 0]", 0, 255)]
+        public void ExplicitMaskReachesThePng(string decode, byte alphaOfZero, byte alphaOfOne)
+        {
+            // Two red pixels. The mask has the samples 0 and 1, and the 6 bits after them are padding.
+            const string content = "q 20 0 0 10 0 0 cm /Im1 Do Q";
+            var pdf = IntegrationHelpers.BuildPdf(
+                "<< /Type /Catalog /Pages 2 0 R >>",
+                "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+                "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 20 10] /Resources << /XObject << /Im1 5 0 R >> >> /Contents 4 0 R >>",
+                $"<< /Length {content.Length} >>\nstream\n{content}\nendstream",
+                "<< /Type /XObject /Subtype /Image /Width 2 /Height 1 /BitsPerComponent 8 /ColorSpace /DeviceRGB /Mask 6 0 R /Filter /ASCIIHexDecode /Length 13 >>\nstream\nFF0000FF0000>\nendstream",
+                $"<< /Type /XObject /Subtype /Image /Width 2 /Height 1 /ImageMask true {decode} /Filter /ASCIIHexDecode /Length 3 >>\nstream\n40>\nendstream");
+
+            using var document = PdfDocument.Open(pdf);
+            var image = Assert.Single(document.GetPage(1).GetImages());
+
+            Assert.True(image.TryGetPng(out var bytes));
+
+            var png = Png.Open(bytes);
+            Assert.Equal(new Pixel(255, 0, 0, alphaOfZero, false), png.GetPixel(0, 0));
+            Assert.Equal(new Pixel(255, 0, 0, alphaOfOne, false), png.GetPixel(1, 0));
+        }
+
+        [Theory]
         [InlineData(0, 2, "")]
         [InlineData(2, 0, "")]
         [InlineData(0, 1, "\u0001\u0001\u0001")]

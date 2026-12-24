@@ -66,7 +66,12 @@
                 var image2 = images[1];
                 Assert.NotNull(image2.MaskImage);
                 Assert.True(image2.TryGetPng(out var png2));
-                // TODO - Check alpha value
+                using (var skImage2 = SKImage.FromEncodedData(png2))
+                using (var skBitmap2 = SKBitmap.FromImage(skImage2))
+                {
+                    var pixel = skBitmap2.GetPixel(0, 0);
+                    Assert.Equal(0, pixel.Alpha);
+                }
             }
         }
     }
