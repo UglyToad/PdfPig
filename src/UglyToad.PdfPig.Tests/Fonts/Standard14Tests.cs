@@ -12,6 +12,21 @@
             Assert.Equal(47, names);
         }
 
+        [Fact]
+        public void EveryNameHasTheMetricsOfItsMappedFont()
+        {
+            foreach (var name in Standard14.GetNames())
+            {
+                var metrics = Standard14.GetAdobeFontMetrics(name);
+
+                Assert.NotNull(metrics);
+                Assert.Equal(Standard14.GetMappedFontName(name), metrics.FontName);
+
+                // The alternative names share the metrics of the font, so its AFM file is parsed once.
+                Assert.Same(Standard14.GetAdobeFontMetrics(Standard14.GetMappedFontName(name)), metrics);
+            }
+        }
+
         [Theory]
         [InlineData("Helvetica", Standard14Font.Helvetica)]
         [InlineData("Arial,Bold", Standard14Font.HelveticaBold)]

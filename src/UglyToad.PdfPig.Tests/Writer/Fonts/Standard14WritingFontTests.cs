@@ -7,7 +7,6 @@
     using UglyToad.PdfPig.Writer;
 
     using System.Reflection;
-    using UglyToad.PdfPig.Fonts.AdobeFontMetrics;
     using System.Diagnostics;
 
     public class Standard14WritingFontTests
@@ -466,8 +465,8 @@
             //AddLetterWithFont(page, point, "v", F12, nameof(F12));
 
 
-            // Get all characters codes in font using existing metrics in (private) Standard14Cache class (using reflection).
-            var Standard14Cache = GetStandard14Cache();
+            // Get all characters codes in font using the existing metrics of Standard14.
+            var Standard14Cache = Standard14.GetNames().ToDictionary(name => name, name => Standard14.GetAdobeFontMetrics(name));
 
             // All 12 fonts should conform to 'StanardEncoding'          
             var EncodingTable = ((int code, string name)[])GetEncodingTable(typeof(UglyToad.PdfPig.Fonts.Encodings.StandardEncoding));
@@ -899,14 +898,6 @@
             return (maxCharacterHeight, maxCharacterWidth);
         }
 
-
-        private static Dictionary<string, AdobeFontMetrics> GetStandard14Cache()
-        {
-            var Standard14Type = typeof(UglyToad.PdfPig.Fonts.Standard14Fonts.Standard14);
-            var Standard14CacheFieldInfos = Standard14Type.GetFields(BindingFlags.NonPublic | BindingFlags.Static);
-            var Standard14Cache = (Dictionary<string, AdobeFontMetrics>)Standard14CacheFieldInfos.FirstOrDefault(v => v.Name == "Standard14Cache").GetValue(null);
-            return Standard14Cache;
-        }
 
         private static void DateTimeStampPage(PdfDocumentBuilder pdfBuilder, PdfPageBuilder page, PdfPoint point, double cm)
         {
