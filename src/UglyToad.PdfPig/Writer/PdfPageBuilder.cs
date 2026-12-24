@@ -601,6 +601,9 @@
         /// <summary>
         /// Adds the JPEG image represented by the input bytes at the specified location.
         /// </summary>
+        /// <remarks>
+        /// A CMYK JPEG with an Adobe marker is expected to have inverted values, as Photoshop writes them.
+        /// </remarks>
         public AddedImage AddJpeg(byte[] fileBytes, PdfRectangle placementRectangle)
         {
             using (var stream = new MemoryStream(fileBytes))
@@ -612,6 +615,9 @@
         /// <summary>
         /// Adds the JPEG image represented by the input stream at the specified location.
         /// </summary>
+        /// <remarks>
+        /// A CMYK JPEG with an Adobe marker is expected to have inverted values, as Photoshop writes them.
+        /// </remarks>
         public AddedImage AddJpeg(Stream fileStream, PdfRectangle placementRectangle = default)
         {
             var startFrom = fileStream.Position;
@@ -659,6 +665,19 @@
                 {NameToken.Filter, NameToken.DctDecode},
                 {NameToken.Length, new NumericToken(data.Length)}
             };
+
+            if (info.NumberOfComponents == 4 && info.HasAdobeMarker)
+            {
+                // Photoshop and most other writers of CMYK JPEG files with an Adobe marker store inverted values.
+                // The file does not state this, and the DCTDecode filter does not invert them.
+                imgDictionary[NameToken.Decode] = new ArrayToken(
+                [
+                    new NumericToken(1), new NumericToken(0),
+                    new NumericToken(1), new NumericToken(0),
+                    new NumericToken(1), new NumericToken(0),
+                    new NumericToken(1), new NumericToken(0)
+                ]);
+            }
 
             var reference = documentBuilder.AddImage(new DictionaryToken(imgDictionary), data);
             var resources = pageDictionary.GetOrCreateDict(NameToken.Resources);
