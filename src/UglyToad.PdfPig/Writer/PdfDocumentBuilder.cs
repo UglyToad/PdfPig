@@ -97,7 +97,7 @@ namespace UglyToad.PdfPig.Writer
         /// <param name="version">Pdf version to use in header.</param>
         public PdfDocumentBuilder(double version)
         {
-            context = new PdfStreamWriter(new MemoryStream(), true, recordVersion: x => version = x);
+            context = new PdfStreamWriter(new MemoryStream(), true, recordVersion: x => this.version = x);
             context.InitializePdf(version);
         }
 
@@ -114,10 +114,10 @@ namespace UglyToad.PdfPig.Writer
             switch (type)
             {
                 case PdfWriterType.ObjectInMemoryDedup:
-                    context = new PdfDedupStreamWriter(stream, disposeStream, tokenWriter, x => version = x);
+                    context = new PdfDedupStreamWriter(stream, disposeStream, tokenWriter, x => this.version = x);
                     break;
                 default:
-                    context = new PdfStreamWriter(stream, disposeStream, tokenWriter, x => version = x);
+                    context = new PdfStreamWriter(stream, disposeStream, tokenWriter, x => this.version = x);
                     break;
             }
 
