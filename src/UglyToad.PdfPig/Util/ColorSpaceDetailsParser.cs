@@ -339,7 +339,16 @@
                             return UnsupportedColorSpaceDetails.Instance;
                         }
 
-                        var hival = hiValNumericToken.Int;
+                        // As in MuPDF, Poppler, pdf.js and PDFium, a hival outside 0 to 255 is clamped
+                        // (NaN to 0); as in PDFBox, a real hival is truncated.
+                        var hivalNumber = hiValNumericToken.Double;
+                        var hival = hivalNumber >= 255 ? 255 : hivalNumber > 0 ? (int)hivalNumber : 0;
+
+                        if (!(hivalNumber >= 0 && hivalNumber <= 255))
+                        {
+                            resourceStore.Logger.Warn($"The hival of an Indexed colour space is {hiValNumericToken} " +
+                                                      $"where 0 to 255 is valid; using {hival}.");
+                        }
 
                         var fourth = colorSpaceArray[3];
 
@@ -360,6 +369,13 @@
                         else
                         {
                             return UnsupportedColorSpaceDetails.Instance;
+                        }
+
+                        var tableLength = (hival + 1) * baseDetails.NumberOfColorComponents;
+                        if (tableBytes.Length < tableLength)
+                        {
+                            resourceStore.Logger.Warn($"The colour table of an Indexed colour space has {tableBytes.Length} " +
+                                                      $"bytes where {tableLength} are required; the missing bytes are read as 0.");
                         }
 
                         return new IndexedColorSpaceDetails(baseDetails, (byte)hival, tableBytes);
