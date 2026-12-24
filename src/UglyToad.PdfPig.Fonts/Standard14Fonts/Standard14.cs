@@ -35,7 +35,11 @@
         private static readonly HashSet<string> Standard14Names = new HashSet<string>();
         private static readonly Dictionary<string, string> Standard14Mapping = new Dictionary<string, string>(34);
         private static readonly Dictionary<Standard14Font, string> BuilderTypesToNames = new Dictionary<Standard14Font, string>(14);
-        private static readonly Dictionary<string, AdobeFontMetrics> Standard14Cache = new Dictionary<string, AdobeFontMetrics>(34);
+
+        /// <summary>
+        /// The metrics keyed by the name of the AFM file. Each file is parsed when a caller first asks for its metrics.
+        /// </summary>
+        private static readonly Dictionary<string, Lazy<AdobeFontMetrics>> Standard14Cache = new Dictionary<string, Lazy<AdobeFontMetrics>>(14);
 
         /// <summary>
         /// <see cref="Standard14Mapping"/> keyed by <see cref="NormalizeName"/>, for names that are not an exact match.
@@ -127,11 +131,14 @@
                 BuilderTypesToNames[type.Value] = afmName;
             }
 
-            if (Standard14Cache.TryGetValue(afmName, out var metrics))
+            if (!Standard14Cache.ContainsKey(afmName))
             {
-                Standard14Cache[fontName] = metrics;
+                Standard14Cache[afmName] = new Lazy<AdobeFontMetrics>(() => LoadAdobeFontMetrics(afmName));
             }
+        }
 
+        private static AdobeFontMetrics LoadAdobeFontMetrics(string afmName)
+        {
             try
             {
                 var assembly = typeof(Standard14).Assembly;
@@ -151,11 +158,11 @@
                     bytes = new MemoryInputBytes(memory.ToArray());
                 }
 
-                Standard14Cache[fontName] = AdobeFontMetricsParser.Parse(bytes, true);
+                return AdobeFontMetricsParser.Parse(bytes, true);
             }
             catch (Exception ex)
             {
-                throw new InvalidOperationException($"Could not load {fontName} from the AFM files.", ex);
+                throw new InvalidOperationException($"Could not load {afmName} from the AFM files.", ex);
             }
         }
 
@@ -165,9 +172,7 @@
         /// </summary>
         public static AdobeFontMetrics GetAdobeFontMetrics(string baseName)
         {
-            Standard14Cache.TryGetValue(baseName, out var metrics);
-
-            return metrics;
+            return Standard14Mapping.TryGetValue(baseName, out var afmName) ? Standard14Cache[afmName].Value : null;
         }
 
         /// <summary>
@@ -175,7 +180,7 @@
         /// </summary>
         public static AdobeFontMetrics GetAdobeFontMetrics(Standard14Font fontType)
         {
-            return Standard14Cache[BuilderTypesToNames[fontType]];
+            return Standard14Cache[BuilderTypesToNames[fontType]].Value;
         }
 
         /// <summary>
