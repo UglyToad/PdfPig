@@ -13,13 +13,26 @@
             return ((byte)(samplesPerPixel * bitDepthCorrected), samplesPerPixel);
         }
 
+        /// <summary>
+        /// The number of bytes in a row of <paramref name="width"/> pixels, without the filter type byte.
+        /// </summary>
+        public static int BytesPerScanline(ImageHeader header, int width, byte samplesPerPixel)
+        {
+            // Samples below 8 bits are packed, and each row starts on a byte boundary.
+            return (int)((((long)width * header.BitDepth * samplesPerPixel) + 7) / 8);
+        }
+
+        /// <summary>
+        /// Reverses the filters and the interlacing. In the result, each row of the image is a filter type byte and then
+        /// the packed samples, for both interlace methods.
+        /// </summary>
         public static byte[] Decode(byte[] decompressedData, ImageHeader header, byte bytesPerPixel, byte samplesPerPixel)
         {
             switch (header.InterlaceMethod)
             {
                 case InterlaceMethod.None:
                     {
-                        var bytesPerScanline = BytesPerScanline(header, samplesPerPixel);
+                        var bytesPerScanline = BytesPerScanline(header, header.Width, samplesPerPixel);
 
                         var currentRowStartByteAbsolute = 1;
                         for (var rowIndex = 0; rowIndex < header.Height; rowIndex++)
@@ -41,10 +54,17 @@
                     }
                 case InterlaceMethod.Adam7:
                     {
-                        var pixelsPerRow = header.Width * bytesPerPixel;
-                        var newBytes = new byte[header.Height * pixelsPerRow];
+                        var bitsPerPixel = header.BitDepth * samplesPerPixel;
+                        var newBytesPerRow = BytesPerScanline(header, header.Width, samplesPerPixel) + 1;
+
+                        // The rows of the passes never need fewer bytes than the rows of the image.
+                        if ((long)header.Height * newBytesPerRow > decompressedData.Length)
+                        {
+                            throw new InvalidOperationException($"The image data is too short, found {decompressedData.Length} bytes: {header}.");
+                        }
+
+                        var newBytes = new byte[header.Height * newBytesPerRow];
                         var i = 0;
-                        var previousStartRowByteAbsolute = -1;
                         // 7 passes
                         for (var pass = 0; pass < 7; pass++)
                         {
@@ -56,23 +76,38 @@
                                 continue;
                             }
 
+                            var bytesPerScanline = BytesPerScanline(header, numberOfPixelsPerScanline, samplesPerPixel);
+
+                            // Each pass is filtered as a separate image, so its first row has no row above (a negative start).
+                            var previousStartRowByteAbsolute = -bytesPerScanline;
+
                             for (var scanlineIndex = 0; scanlineIndex < numberOfScanlines; scanlineIndex++)
                             {
                                 var filterType = (FilterType)decompressedData[i++];
                                 var rowStartByte = i;
 
+                                for (var byteIndex = 0; byteIndex < bytesPerScanline; byteIndex++)
+                                {
+                                    ReverseFilter(decompressedData, filterType, previousStartRowByteAbsolute, rowStartByte, i, byteIndex, bytesPerPixel);
+                                    i++;
+                                }
+
                                 for (var j = 0; j < numberOfPixelsPerScanline; j++)
                                 {
                                     var pixelIndex = Adam7.GetPixelIndexForScanlineInPass(header, pass, scanlineIndex, j);
-                                    for (var k = 0; k < bytesPerPixel; k++)
-                                    {
-                                        var byteLineNumber = (j * bytesPerPixel) + k;
-                                        ReverseFilter(decompressedData, filterType, previousStartRowByteAbsolute, rowStartByte, i, byteLineNumber, bytesPerPixel);
-                                        i++;
-                                    }
+                                    var newRowStart = (newBytesPerRow * pixelIndex.y) + 1;
 
-                                    var start = pixelsPerRow * pixelIndex.y + pixelIndex.x * bytesPerPixel;
-                                    Array.ConstrainedCopy(decompressedData, rowStartByte + j * bytesPerPixel, newBytes, start, bytesPerPixel);
+                                    if (bitsPerPixel < 8)
+                                    {
+                                        var sourceBit = j * bitsPerPixel;
+                                        var targetBit = pixelIndex.x * bitsPerPixel;
+                                        var sample = (decompressedData[rowStartByte + (sourceBit / 8)] >> (8 - bitsPerPixel - (sourceBit % 8))) & ((1 << bitsPerPixel) - 1);
+                                        newBytes[newRowStart + (targetBit / 8)] |= (byte)(sample << (8 - bitsPerPixel - (targetBit % 8)));
+                                    }
+                                    else
+                                    {
+                                        Array.Copy(decompressedData, rowStartByte + (j * bytesPerPixel), newBytes, newRowStart + (pixelIndex.x * bytesPerPixel), bytesPerPixel);
+                                    }
                                 }
 
                                 previousStartRowByteAbsolute = rowStartByte;
@@ -93,6 +128,7 @@
                 case ColorType.None:
                     return 1;
                 case ColorType.PaletteUsed:
+                case ColorType.PaletteUsed | ColorType.ColorUsed:
                     return 1;
                 case ColorType.ColorUsed:
                     return 3;
@@ -100,26 +136,6 @@
                     return 2;
                 case ColorType.ColorUsed | ColorType.AlphaChannelUsed:
                     return 4;
-                default:
-                    return 0;
-            }
-        }
-
-        private static int BytesPerScanline(ImageHeader header, byte samplesPerPixel)
-        {
-            var width = header.Width;
-
-            switch (header.BitDepth)
-            {
-                case 1:
-                    return (width + 7) / 8;
-                case 2:
-                    return (width + 3) / 4;
-                case 4:
-                    return (width + 1) / 2;
-                case 8:
-                case 16:
-                    return width * samplesPerPixel * (header.BitDepth / 8);
                 default:
                     return 0;
             }
