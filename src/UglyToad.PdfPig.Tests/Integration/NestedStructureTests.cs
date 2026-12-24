@@ -124,6 +124,169 @@ namespace UglyToad.PdfPig.Tests.Integration
         }
 
         [Fact]
+        public void FieldsSharingAKidsArrayKeepTheKidsUnderTheFirst()
+        {
+            var pdf = BuildPdf(
+                "<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [5 0 R 6 0 R] >> >>",
+                "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+                "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] >>",
+                "[7 0 R 8 0 R]",
+                "<< /T (a) /Kids 4 0 R >>",
+                "<< /T (b) /Kids 4 0 R >>",
+                "<< /FT /Tx /T (x) /Parent 5 0 R >>",
+                "<< /FT /Tx /T (y) /Parent 5 0 R >>");
+
+            using var document = PdfDocument.Open(pdf);
+
+            Assert.True(document.TryGetForm(out var form));
+            Assert.Equal(2, form.Fields.Count);
+
+            var a = Assert.IsType<AcroNonTerminalField>(form.Fields.Single(f => f.Information.PartialName == "a"));
+            Assert.Equal(["x", "y"], a.Children.Select(c => c.Information.PartialName));
+
+            var b = Assert.IsType<AcroNonTerminalField>(form.Fields.Single(f => f.Information.PartialName == "b"));
+            Assert.Empty(b.Children);
+        }
+
+        [Fact]
+        public void ManyFieldsSharingOneKidsArray()
+        {
+            // Each field lists every field as a kid, through one array that is also the /Fields array.
+            const int count = 4_000;
+            var objects = new List<string>
+            {
+                "<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields 4 0 R >> >>",
+                "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+                "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] >>",
+                "[" + string.Join(" ", Enumerable.Range(5, count).Select(i => $"{i} 0 R")) + "]"
+            };
+
+            for (var i = 0; i < count; i++)
+            {
+                objects.Add($"<< /FT /Tx /T (f{i}) /Kids 4 0 R >>");
+            }
+
+            using var document = PdfDocument.Open(BuildPdf(objects.ToArray()));
+
+#if NET
+            var allocatedBefore = GC.GetAllocatedBytesForCurrentThread();
+#endif
+            Assert.True(document.TryGetForm(out var form));
+#if NET
+            // Reading the array again for each field allocates more than a gigabyte.
+            Assert.InRange(GC.GetAllocatedBytesForCurrentThread() - allocatedBefore, 0L, 64L * 1024 * 1024);
+#endif
+            Assert.Equal(count, form.Fields.Count);
+        }
+
+        [Fact]
+        public void ManyFieldsReachingOneKidsArrayThroughReferencesOfTheirOwn()
+        {
+            // Field i lists object count + 5 + i as its kids, which refers to the shared array.
+            const int count = 4_000;
+            var objects = new List<string>
+            {
+                "<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields 4 0 R >> >>",
+                "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+                "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] >>",
+                "[" + string.Join(" ", Enumerable.Range(5, count).Select(i => $"{i} 0 R")) + "]"
+            };
+
+            for (var i = 0; i < count; i++)
+            {
+                objects.Add($"<< /FT /Tx /T (f{i}) /Kids {count + 5 + i} 0 R >>");
+            }
+
+            for (var i = 0; i < count; i++)
+            {
+                objects.Add("4 0 R");
+            }
+
+            using var document = PdfDocument.Open(BuildPdf(objects.ToArray()));
+
+#if NET
+            var allocatedBefore = GC.GetAllocatedBytesForCurrentThread();
+#endif
+            Assert.True(document.TryGetForm(out var form));
+#if NET
+            Assert.InRange(GC.GetAllocatedBytesForCurrentThread() - allocatedBefore, 0L, 64L * 1024 * 1024);
+#endif
+            Assert.Equal(count, form.Fields.Count);
+        }
+
+        [Fact]
+        public void KidsArraySharedAtTheDepthLimitStayUnderAShallowerField()
+        {
+            // Fields c0 to c63 nest 64 deep and c63 shares its kids array with the root field r.
+            const int levels = 64;
+            var objects = new List<string>
+            {
+                $"<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [5 0 R {5 + levels} 0 R] >> >>",
+                "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+                "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] >>",
+                $"[{6 + levels} 0 R]"
+            };
+
+            for (var i = 0; i < levels; i++)
+            {
+                var number = 5 + i;
+                var parent = i == 0 ? string.Empty : $"/Parent {number - 1} 0 R ";
+                var kids = i == levels - 1 ? "4 0 R" : $"[{number + 1} 0 R]";
+                objects.Add($"<< /T (c{i}) {parent}/Kids {kids} >>");
+            }
+
+            objects.Add("<< /T (r) /Kids 4 0 R >>");
+            objects.Add($"<< /FT /Tx /T (x) /Parent {5 + levels} 0 R >>");
+
+            using var document = PdfDocument.Open(BuildPdf(objects.ToArray()));
+
+            Assert.True(document.TryGetForm(out var form));
+
+            var r = Assert.IsType<AcroNonTerminalField>(form.Fields.Single(f => f.Information.PartialName == "r"));
+            Assert.Equal("x", Assert.Single(r.Children).Information.PartialName);
+        }
+
+        [Fact]
+        public void KidsArrayAlsoListedInFieldsDoesNotHideTheField()
+        {
+            // The /Fields entry 4 0 R is the kids array of x, an array with one field, k.
+            var pdf = BuildPdf(
+                "<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [5 0 R 4 0 R] >> >>",
+                "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+                "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] >>",
+                "[6 0 R]",
+                "<< /T (x) /Kids 4 0 R >>",
+                "<< /FT /Tx /T (k) >>");
+
+            using var document = PdfDocument.Open(pdf);
+
+            Assert.True(document.TryGetForm(out var form));
+            Assert.Equal(["k", "x"], form.Fields.Select(f => f.Information.PartialName).OrderBy(n => n));
+        }
+
+        [Fact]
+        public void KidSharingTheKidsArrayOfItsParent()
+        {
+            // a is a kid of p and has p's kids array as its own, so b, whose parent is p, stays under p.
+            var pdf = BuildPdf(
+                "<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [5 0 R] >> >>",
+                "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+                "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] >>",
+                "[6 0 R 7 0 R]",
+                "<< /T (p) /Kids 4 0 R >>",
+                "<< /T (a) /Parent 5 0 R /Kids 4 0 R >>",
+                "<< /FT /Tx /T (b) /Parent 5 0 R >>");
+
+            using var document = PdfDocument.Open(pdf);
+
+            Assert.True(document.TryGetForm(out var form));
+
+            var p = Assert.IsType<AcroNonTerminalField>(Assert.Single(form.Fields));
+            Assert.Equal(["a", "b"], p.Children.Select(c => c.Information.PartialName));
+            Assert.Empty(Assert.IsType<AcroNonTerminalField>(p.Children[0]).Children);
+        }
+
+        [Fact]
         public void DeeplyNestedMarkedContent()
         {
             // An optional content group at the bottom of 400,000 nested marked-content sequences.
