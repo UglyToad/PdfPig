@@ -303,7 +303,7 @@
             {
                 if (ParsingOptions.SkipMissingFonts)
                 {
-                    ParsingOptions.Logger.Warn($"Skipping a missing font with name {currentState.FontState.FontName} " +
+                    ParsingOptions.Logger.Warn($"Skipping a missing font with name {ShortenForLog(currentState.FontState.FontName)} " +
                                                $"since it is not present in the document and {nameof(PdfPig.ParsingOptions.SkipMissingFonts)} " +
                                                "is set to true. This may result in some text being skipped and not included in the output.");
 
@@ -328,6 +328,8 @@
                     .Transform(new PdfRectangle(0, 0, 1, fontSize)).Height,
                 2);
 
+            string? fontNameForLog = null;
+
             while (bytes.MoveNext())
             {
                 var code = font.ReadCharacterCode(bytes, out int codeLength);
@@ -336,8 +338,10 @@
 
                 if (!foundUnicode || unicode is null)
                 {
+                    fontNameForLog ??= ShortenForLog(font.Name);
+
                     ParsingOptions.Logger.Warn(
-                        $"We could not find the corresponding character with code {code} in font {font.Name}.");
+                        $"We could not find the corresponding character with code {code} in font {fontNameForLog}.");
 
                     // Try casting directly to string as in PDFBox 1.8.
                     unicode = new string((char)code, 1);
@@ -404,6 +408,22 @@
 
                 TextMatrices.TextMatrix = TextMatrices.TextMatrix.Translate(tx, ty);
             }
+        }
+
+        /// <summary>
+        /// The name for a message that is logged for each glyph or text operator. A name in a file can be any length;
+        /// 127 is the limit in Annex C of ISO 32000-1.
+        /// </summary>
+        private static string ShortenForLog(NameToken? name)
+        {
+            const int maxLength = 127;
+
+            if (name is null)
+            {
+                return string.Empty;
+            }
+
+            return name.Data.Length <= maxLength ? name.ToString() : $"/{name.Data.Substring(0, maxLength)}...";
         }
 
         private PdfRectangle? GetOrComputeType3GlyphBoundingBox(IType3Font type3Font, int code)
@@ -478,7 +498,7 @@
             {
                 if (ParsingOptions.SkipMissingFonts)
                 {
-                    ParsingOptions.Logger.Warn($"Skipping a missing font with name {currentState.FontState!.FontName} " +
+                    ParsingOptions.Logger.Warn($"Skipping a missing font with name {ShortenForLog(currentState.FontState!.FontName)} " +
                                                $"since it is not present in the document and {nameof(PdfPig.ParsingOptions.SkipMissingFonts)} " +
                                                "is set to true. This may result in some text being skipped and not included in the output.");
 
