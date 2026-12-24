@@ -23,6 +23,7 @@
             var marker = JpegMarker.StartOfImage;
 
             var shortBuffer = new byte[2];
+            var hasAdobeMarker = false;
 
             while (marker != JpegMarker.EndOfImage)
             {
@@ -41,6 +42,7 @@
                         // No length markers
                         break;
                     case JpegMarker.StartOfBaselineDctFrame:
+                    case JpegMarker.StartOfExtendedSequentialDctFrame:
                     case JpegMarker.StartOfProgressiveDctFrame:
                         {
                             // ReSharper disable once UnusedVariable
@@ -50,7 +52,25 @@
                             var width = ReadShort(stream, shortBuffer);
                             var numberOfComponents = stream.ReadByte();
 
-                            return new JpegInformation(width, height, bpp, numberOfComponents);
+                            if (bpp != 8)
+                            {
+                                throw new InvalidOperationException($"A JPEG must have 8 bits per component to be used in a PDF, got {bpp}.");
+                            }
+
+                            return new JpegInformation(width, height, bpp, numberOfComponents, hasAdobeMarker);
+                        }
+                    case JpegMarker.ApplicationSpecific14:
+                        {
+                            var segmentStart = stream.Position;
+                            var length = ReadShort(stream, shortBuffer);
+                            hasAdobeMarker |= length >= 14
+                                              && stream.ReadByte() == 'A'
+                                              && stream.ReadByte() == 'd'
+                                              && stream.ReadByte() == 'o'
+                                              && stream.ReadByte() == 'b'
+                                              && stream.ReadByte() == 'e';
+                            stream.Seek(segmentStart + length, SeekOrigin.Begin);
+                            break;
                         }
                     case JpegMarker.ApplicationSpecific0:
                     case JpegMarker.ApplicationSpecific1:
@@ -66,7 +86,6 @@
                     case JpegMarker.ApplicationSpecific11:
                     case JpegMarker.ApplicationSpecific12:
                     case JpegMarker.ApplicationSpecific13:
-                    case JpegMarker.ApplicationSpecific14:
                     case JpegMarker.ApplicationSpecific15:
                     default:
                         {
