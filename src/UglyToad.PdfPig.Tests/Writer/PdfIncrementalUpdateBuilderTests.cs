@@ -881,6 +881,78 @@ namespace UglyToad.PdfPig.Tests.Writer
             Assert.Equal("a.txt", Assert.IsType<StringToken>(GetEmbeddedFilesNameTree(updatedDocument)[0]).Data);
         }
 
+        [Fact]
+        public void EntryWithIndirectKeyIsKept()
+        {
+            // The key is an indirect UTF-16 string (6), which the update writes as a direct one with the same bytes.
+            var original = CreateDocument(
+                "<< /Type /Catalog /Pages 2 0 R /Names << /EmbeddedFiles << /Names [6 0 R 4 0 R] >> >> >>",
+                Pages,
+                Page,
+                FileSpecification,
+                EmbeddedFile,
+                "<FEFF0061002E007400780074>");
+
+            using var document = PdfDocument.Open(original);
+            var builder = new PdfIncrementalUpdateBuilder(document);
+            Assert.Throws<ArgumentException>(() => builder.AddEmbeddedFile("a.txt", "Hello"u8.ToArray()));
+            builder.AddEmbeddedFile("b.txt", "Hello"u8.ToArray());
+
+            using var updatedDocument = PdfDocument.Open(builder.Build(), ParsingOptions.LenientParsingOff);
+            Assert.True(updatedDocument.Advanced.TryGetEmbeddedFiles(out var files));
+            Assert.Equal(new[] { "a.txt", "b.txt" }, files.Select(x => x.Name).OrderBy(x => x, StringComparer.Ordinal));
+            var names = GetEmbeddedFilesNameTree(updatedDocument);
+            Assert.Equal(
+                new byte[] { 0xFE, 0xFF, 0x00, 0x61, 0x00, 0x2E, 0x00, 0x74, 0x00, 0x78, 0x00, 0x74 },
+                Assert.IsType<HexToken>(names[0]).Bytes.ToArray());
+            Assert.True(EmbeddedFileFactory.IsUtf16(names[2]));
+        }
+
+        [Fact]
+        public void EmbeddedFileWithIndirectKeyIsRemoved()
+        {
+            var original = CreateDocument(
+                "<< /Type /Catalog /Pages 2 0 R /Names << /EmbeddedFiles << /Names [6 0 R 4 0 R] >> >> >>",
+                Pages,
+                Page,
+                FileSpecification,
+                EmbeddedFile,
+                "(a.txt)");
+
+            using var document = PdfDocument.Open(original);
+            var builder = new PdfIncrementalUpdateBuilder(document);
+            Assert.True(builder.RemoveEmbeddedFile("a.txt"));
+
+            using var updatedDocument = PdfDocument.Open(builder.Build(), ParsingOptions.LenientParsingOff);
+            Assert.False(updatedDocument.Structure.Catalog.CatalogDictionary.ContainsKey(NameToken.Names));
+        }
+
+        [Fact]
+        public void OnlyEntryWithKeyThatRefersToMissingObjectIsDropped()
+        {
+            // Looking up the missing object 99 makes the scanner search the file, which finds no object 99 but the text of object 8
+            // in the stream (9). The leaf 8 is still read at its offset in the cross-reference table, with both of its entries.
+            var original = CreateDocument(
+                "<< /Type /Catalog /Pages 2 0 R /Names << /EmbeddedFiles 6 0 R >> >>",
+                Pages,
+                Page,
+                FileSpecification,
+                EmbeddedFile,
+                "<< /Kids [7 0 R 8 0 R] >>",
+                "<< /Limits [(a.txt) (a.txt)] /Names [99 0 R 4 0 R] >>",
+                "<< /Limits [(b.txt) (c.txt)] /Names [(b.txt) 4 0 R (c.txt) 4 0 R] >>",
+                "<< /Length 43 >>\nstream\n8 0 obj << /Names [(b.txt) 4 0 R] >> endobj\nendstream");
+
+            using var document = PdfDocument.Open(original);
+            var builder = new PdfIncrementalUpdateBuilder(document);
+            builder.AddEmbeddedFile("d.txt", "Hello"u8.ToArray());
+
+            using var updatedDocument = PdfDocument.Open(builder.Build(), ParsingOptions.LenientParsingOff);
+            Assert.Equal(
+                new[] { "b.txt", "c.txt", "d.txt" },
+                GetEmbeddedFilesNameTree(updatedDocument).Data.Where((_, i) => i % 2 == 0).Select(x => ((IDataToken<string>)x).Data));
+        }
+
         [Theory]
         [InlineData(null)]
         [InlineData("")]
