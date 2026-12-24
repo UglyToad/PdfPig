@@ -3,12 +3,14 @@
     using Integration;
     using PdfPig.Content;
     using PdfPig.Writer;
+    using System.Globalization;
     using System.Xml.Linq;
 
     public class XmpTests
     {
         const string RdfNamespace = "http://www.w3.org/1999/02/22-rdf-syntax-ns#";
         const string PdfaidNamespace = "http://www.aiim.org/pdfa/ns/id/";
+        const string PdfNamespace = "http://ns.adobe.com/pdf/1.3/";
         const string FtxFormsNamespace = "http://ns.ftx.com/forms/1.0/";
         const string FtxControldataNamespace = "http://ns.ftx.com/forms/1.0/controldata/";
 
@@ -86,6 +88,27 @@
                     Assert.Equal("0", xmp.Descendants(XNamespace.Get(FtxControldataNamespace) + "Anzahl_Zeichen_Titel").First().Value);
                 }
             }
+        }
+
+        [Theory]
+        [InlineData(1.4, null)]
+        [InlineData(1.6, null)]
+        [InlineData(1.4, PdfWriterType.Default)]
+        [InlineData(1.4, PdfWriterType.ObjectInMemoryDedup)]
+        public void XmpHasTheVersionOfTheHeader(double version, PdfWriterType? writerType)
+        {
+            using var stream = new MemoryStream();
+            using PdfDocumentBuilder pdfDocumentBuilder = writerType is null
+                ? new PdfDocumentBuilder(version) { ArchiveStandard = PdfAStandard.A2B }
+                : new PdfDocumentBuilder(stream, type: writerType.Value, version: version) { ArchiveStandard = PdfAStandard.A2B };
+            pdfDocumentBuilder.AddPage(PageSize.A4);
+
+            using PdfDocument document = PdfDocument.Open(pdfDocumentBuilder.Build());
+
+            Assert.Equal(version, document.Version);
+            Assert.True(document.TryGetXmpMetadata(out XmpMetadata xmpMetadata));
+            string xmpVersion = xmpMetadata.GetXDocument().Descendants(XNamespace.Get(PdfNamespace) + "PDFVersion").Single().Value;
+            Assert.Equal(version.ToString("F1", CultureInfo.InvariantCulture), xmpVersion);
         }
 
         private byte[] BuildPdfA2aDocument()
