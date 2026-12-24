@@ -595,10 +595,13 @@ namespace UglyToad.PdfPig.Writer
                 {
                     for (var i = 0; i + 1 < names.Length; i += 2)
                     {
+                        // A key may be indirect, the updated tree has it as a direct object.
+                        var key = Resolve(names[i], state);
+
                         // As NameTreeParser, which reads a name as a key too.
-                        if (names[i] is IDataToken<string>)
+                        if (key is IDataToken<string>)
                         {
-                            entries.Add((names[i], names[i + 1]));
+                            entries.Add((key, names[i + 1]));
                         }
                     }
                 }
