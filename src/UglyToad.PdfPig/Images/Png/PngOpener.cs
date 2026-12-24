@@ -130,13 +130,18 @@
                     }
                 }
 
+                if (imageHeader.ColorType.HasFlag(ColorType.PaletteUsed) && palette is null)
+                {
+                    throw new InvalidOperationException("The image uses a palette but has no PLTE chunk.");
+                }
+
                 var bytesOut = output.ToArray();
 
                 var (bytesPerPixel, samplesPerPixel) = Decoder.GetBytesAndSamplesPerPixel(imageHeader);
 
                 bytesOut = Decoder.Decode(bytesOut, imageHeader, bytesPerPixel, samplesPerPixel);
 
-                return new Png(imageHeader, new RawPngData(bytesOut, bytesPerPixel, palette, imageHeader), palette?.HasAlphaValues ?? false);
+                return new Png(imageHeader, new RawPngData(bytesOut, bytesPerPixel, samplesPerPixel, palette, imageHeader), palette?.HasAlphaValues ?? false);
             }
         }
 
