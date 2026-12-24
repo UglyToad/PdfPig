@@ -224,6 +224,79 @@ namespace UglyToad.PdfPig.Tests.Writer
         }
 
         [Fact]
+        public void ChangingIdentifierReplacesTheSecondIdentifierAndMakesOutputReproducible()
+        {
+            var original = File.ReadAllBytes(IntegrationHelpers.GetDocumentPath("data.pdf"));
+            var changingIdentifier = new byte[] { 0x00, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88, 0x99, 0xAA, 0xBB, 0xCC, 0xDD, 0xEE, 0xFF };
+
+            byte[] Build()
+            {
+                using var document = PdfDocument.Open(original);
+                var builder = new PdfIncrementalUpdateBuilder(document)
+                {
+                    ChangingIdentifier = changingIdentifier
+                };
+                builder.AddObject(new StringToken("Added"));
+                return builder.Build();
+            }
+
+            var first = Build();
+            var second = Build();
+
+            Assert.Equal(first, second);
+
+            using var originalDocument = PdfDocument.Open(original);
+            using var updatedDocument = PdfDocument.Open(first);
+            var identifier = updatedDocument.Structure.Trailer.Identifier;
+
+            Assert.Equal(2, identifier.Count);
+            Assert.Equal(originalDocument.Structure.Trailer.Identifier[0].Data, identifier[0].Data);
+            Assert.Equal(changingIdentifier, Assert.IsType<HexToken>(identifier[1]).Bytes.ToArray());
+        }
+
+        [Fact]
+        public void DocumentWithoutIdentifierUsesChangingIdentifierForBothEntries()
+        {
+            var changingIdentifier = new byte[] { 0x01, 0x23, 0x45, 0x67, 0x89, 0xAB, 0xCD, 0xEF };
+            using var document = PdfDocument.Open(IntegrationHelpers.GetDocumentPath("2006_Swedish_Touring_Car_Championship.pdf"));
+            Assert.Empty(document.Structure.Trailer.Identifier);
+
+            var builder = new PdfIncrementalUpdateBuilder(document)
+            {
+                ChangingIdentifier = changingIdentifier
+            };
+            builder.AddObject(new StringToken("Added"));
+
+            using var updatedDocument = PdfDocument.Open(builder.Build());
+            var identifier = updatedDocument.Structure.Trailer.Identifier;
+
+            Assert.Equal(2, identifier.Count);
+            Assert.Equal(changingIdentifier, Assert.IsType<HexToken>(identifier[0]).Bytes.ToArray());
+            Assert.Equal(changingIdentifier, Assert.IsType<HexToken>(identifier[1]).Bytes.ToArray());
+        }
+
+        [Fact]
+        public void ChangingIdentifierIsUsedInCrossReferenceStreamTrailer()
+        {
+            var changingIdentifier = new byte[] { 0xFE, 0xDC, 0xBA, 0x98, 0x76, 0x54, 0x32, 0x10 };
+            using var document = PdfDocument.Open(IntegrationHelpers.GetDocumentPath("bookmarks-with-accented-characters.pdf"));
+
+            var builder = new PdfIncrementalUpdateBuilder(document)
+            {
+                ChangingIdentifier = changingIdentifier
+            };
+            builder.AddObject(new StringToken("Added"));
+
+            using var updatedDocument = PdfDocument.Open(builder.Build());
+            var update = updatedDocument.Structure.CrossReferenceTable.Parts[0];
+
+            Assert.Equal(CrossReferenceType.Stream, update.Type);
+            Assert.True(update.Dictionary.TryGet(NameToken.Id, out ArrayToken identifier));
+            Assert.Equal(2, identifier.Length);
+            Assert.Equal(changingIdentifier, Assert.IsType<HexToken>(identifier.Data[1]).Bytes.ToArray());
+        }
+
+        [Fact]
         public void UpdateOfDocumentWithCrossReferenceStreamIsWrittenAsCrossReferenceStream()
         {
             using var document = PdfDocument.Open(IntegrationHelpers.GetDocumentPath("bookmarks-with-accented-characters.pdf"));

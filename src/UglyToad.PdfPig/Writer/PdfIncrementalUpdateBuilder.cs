@@ -12,6 +12,7 @@ namespace UglyToad.PdfPig.Writer
     using CrossReference;
     using Graphics.Operations;
     using Tokens;
+    using Util;
     using Xmp;
 
     /// <summary>
@@ -25,6 +26,12 @@ namespace UglyToad.PdfPig.Writer
         private readonly List<(StringToken Name, StreamToken Stream, string? Description, AssociatedFileRelationship Relationship)> embeddedFiles = new();
         private readonly List<StringToken> removedEmbeddedFiles = new();
         private long nextObjectNumber;
+
+        /// <summary>
+        /// The changing identifier, the second element of the trailer's /ID (ISO 32000-2, 14.4).
+        /// If <see langword="null"/>, a random identifier is generated. For a document without /ID it is also used as the permanent identifier.
+        /// </summary>
+        public byte[]? ChangingIdentifier { get; set; }
 
         /// <summary>
         /// Create a new <see cref="PdfIncrementalUpdateBuilder"/> for the document.
@@ -742,7 +749,9 @@ namespace UglyToad.PdfPig.Writer
 
             // As in PDFBox's COSWriter, the first identifier stays and the second changes with each update.
             // A document without identifiers gets the same new one twice.
-            var identifier = new HexToken(Guid.NewGuid().ToString("N").AsSpan());
+            var identifier = ChangingIdentifier is not null
+                ? new HexToken(Hex.GetString(ChangingIdentifier).AsSpan())
+                : new HexToken(Guid.NewGuid().ToString("N").AsSpan());
             IToken permanentIdentifier = identifier;
             if (previous.Dictionary.TryGet(NameToken.Id, out ArrayToken previousIdentifier) && previousIdentifier.Length == 2)
             {
