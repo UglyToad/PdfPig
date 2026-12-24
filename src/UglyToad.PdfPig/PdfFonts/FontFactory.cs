@@ -57,7 +57,7 @@
                 {
                     return handler.Generate(dictionary);
                 }
-                catch (Exception ex)
+                catch (Exception ex) when (!ex.IsInputStreamFailure())
                 {
                     log?.Error($"Tried to parse font as fallback type: {fallback}", ex);
                 }

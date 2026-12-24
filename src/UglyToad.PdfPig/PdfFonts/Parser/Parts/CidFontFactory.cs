@@ -59,7 +59,7 @@
             {
                 fontProgram = ReadDescriptorFile(descriptor);
             }
-            catch (Exception ex)
+            catch (Exception ex) when (!ex.IsInputStreamFailure())
             {
                 logger.Error($"Invalid descriptor in CID font named '{descriptor?.FontName}': {ex.Message}.");
             }

@@ -67,7 +67,7 @@
             {
                 return Open(streamInput, options);
             }
-            catch (Exception ex)
+            catch (Exception ex) when (!ex.IsInputStreamFailure())
             {
                 if (initialPosition != 0)
                 {

@@ -196,7 +196,7 @@
             {
                 return pages.GetPage(pageNumber, namedDestinations, parsingOptions, token);
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
+            catch (Exception ex) when (ex is not OperationCanceledException && !ex.IsInputStreamFailure())
             {
                 if (IsEncrypted)
                 {
@@ -235,7 +235,7 @@
             {
                 return pages.GetPage<TPage>(pageNumber, namedDestinations, parsingOptions, token);
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
+            catch (Exception ex) when (ex is not OperationCanceledException && !ex.IsInputStreamFailure())
             {
                 if (IsEncrypted)
                 {

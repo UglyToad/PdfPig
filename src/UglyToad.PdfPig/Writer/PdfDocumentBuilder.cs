@@ -514,7 +514,7 @@ namespace UglyToad.PdfPig.Writer
                             globalTransform = PdfContentTransformationReader.GetGlobalTransform(parsedOperations, ref stackDepth);
                         }
                     }
-                    catch
+                    catch (Exception ex) when (!ex.IsInputStreamFailure())
                     {
                         // Ignore and continue writing.
                     }
