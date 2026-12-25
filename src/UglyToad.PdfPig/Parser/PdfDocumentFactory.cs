@@ -2,7 +2,6 @@
 {
     using System;
     using System.Collections.Generic;
-    using System.Diagnostics.CodeAnalysis;
     using System.IO;
     using System.Linq;
     using AcroForms;
@@ -151,11 +150,18 @@
 
             var pdfScanner = new PdfTokenScanner(inputBytes, locationProvider, filterProvider, NoOpEncryptionHandler.Instance, fileHeaderOffset, parsingOptions, stackDepthGuard);
 
-            var (rootReference, rootDictionary) = ParseTrailer(
-                trailer,
-                parsingOptions.UseLenientParsing,
-                pdfScanner,
-                out var encryptionDictionary);
+            var encryptionDictionary = GetEncryptionDictionary(trailer, pdfScanner);
+
+            // An unreadable root is reported before a wrong password. A root in an object stream of an encrypted
+            // document can only be read once the encryption handler is in place.
+            if (encryptionDictionary is not null
+                && !(locationProvider.TryGetOffset(trailer.Root, out var rootLocation) && rootLocation.Type == XrefEntryType.ObjectStream))
+            {
+                ReadRoot(
+                    trailer,
+                    parsingOptions.UseLenientParsing,
+                    pdfScanner);
+            }
 
             var encryptionHandler = encryptionDictionary != null ?
                 (IEncryptionHandler)new EncryptionHandler(
@@ -171,12 +177,12 @@
             {
                 // Objects read so far were not decrypted. Only the encryption dictionary must stay that way.
                 locationProvider.ClearCache((trailer.EncryptionToken as IndirectReferenceToken)?.Data);
-
-                (rootReference, rootDictionary) = ReadRoot(
-                    trailer,
-                    parsingOptions.UseLenientParsing,
-                    pdfScanner);
             }
+
+            var (rootReference, rootDictionary) = ReadRoot(
+                trailer,
+                parsingOptions.UseLenientParsing,
+                pdfScanner);
 
             var crossReferenceTable = new CrossReferenceTable(
                 initialParse.Parts,
@@ -262,17 +268,6 @@
                 crossReferenceTable,
                 initialParse.Revisions,
                 trailer);
-        }
-
-        private static (IndirectReference, DictionaryToken) ParseTrailer(
-            TrailerDictionary trailer,
-            bool isLenientParsing,
-            IPdfTokenScanner pdfTokenScanner,
-            [NotNullWhen(true)] out EncryptionDictionary? encryptionDictionary)
-        {
-            encryptionDictionary = GetEncryptionDictionary(trailer, pdfTokenScanner);
-
-            return ReadRoot(trailer, isLenientParsing, pdfTokenScanner);
         }
 
         private static (IndirectReference, DictionaryToken) ReadRoot(
