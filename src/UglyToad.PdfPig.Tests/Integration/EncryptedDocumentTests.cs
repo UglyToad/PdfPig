@@ -233,6 +233,18 @@
             }
         }
 
+        [Theory]
+        [InlineData("catalog-in-object-stream-RC4.pdf")]
+        [InlineData("catalog-in-uncompressed-object-stream-RC4.pdf")]
+        public void CanOpenDocumentWithCatalogInEncryptedObjectStream(string fileName)
+        {
+            using (var document = PdfDocument.Open(IntegrationHelpers.GetSpecificTestDocumentPath(fileName)))
+            {
+                Assert.True(document.IsEncrypted);
+                Assert.Equal("Hello World", document.GetPage(1).Text);
+            }
+        }
+
         private static string GetPath() => IntegrationHelpers.GetSpecificTestDocumentPath(FileName);
 
         private sealed class ThrowingPageFactory(Exception exception) : IPageFactory<object>
