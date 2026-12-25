@@ -1387,10 +1387,9 @@
                 if (detQ >= 0)
                 {
                     double sqrtDetQ = Math.Sqrt(detQ);
-                    double OneOverTwiceB = 1 / (2.0 * b);
-                    double x = (-c + sqrtDetQ) * OneOverTwiceB;
-                    double x0 = (-c - sqrtDetQ) * OneOverTwiceB;
-                    return [x, x0];
+                    // This form also gives the root if the equation is linear (b=0), the other one is not finite then
+                    double q = -(c + (c < 0 ? -sqrtDetQ : sqrtDetQ)) / 2.0;
+                    return [q / b, d / q];
                 }
                 return []; // no real roots
             }
