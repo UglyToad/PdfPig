@@ -257,7 +257,7 @@ namespace UglyToad.PdfPig.Tests.Writer
         [Fact]
         public void DocumentWithoutIdentifierUsesChangingIdentifierForBothEntries()
         {
-            var changingIdentifier = new byte[] { 0x01, 0x23, 0x45, 0x67, 0x89, 0xAB, 0xCD, 0xEF };
+            var changingIdentifier = new byte[] { 0x01, 0x23, 0x45, 0x67, 0x89, 0xAB, 0xCD, 0xEF, 0x10, 0x32, 0x54, 0x76, 0x98, 0xBA, 0xDC, 0xFE };
             using var document = PdfDocument.Open(IntegrationHelpers.GetDocumentPath("2006_Swedish_Touring_Car_Championship.pdf"));
             Assert.Empty(document.Structure.Trailer.Identifier);
 
@@ -278,7 +278,7 @@ namespace UglyToad.PdfPig.Tests.Writer
         [Fact]
         public void ChangingIdentifierIsUsedInCrossReferenceStreamTrailer()
         {
-            var changingIdentifier = new byte[] { 0xFE, 0xDC, 0xBA, 0x98, 0x76, 0x54, 0x32, 0x10 };
+            var changingIdentifier = new byte[] { 0xFE, 0xDC, 0xBA, 0x98, 0x76, 0x54, 0x32, 0x10, 0xEF, 0xCD, 0xAB, 0x89, 0x67, 0x45, 0x23, 0x01 };
             using var document = PdfDocument.Open(IntegrationHelpers.GetDocumentPath("bookmarks-with-accented-characters.pdf"));
 
             var builder = new PdfIncrementalUpdateBuilder(document)
@@ -294,6 +294,16 @@ namespace UglyToad.PdfPig.Tests.Writer
             Assert.True(update.Dictionary.TryGet(NameToken.Id, out ArrayToken identifier));
             Assert.Equal(2, identifier.Length);
             Assert.Equal(changingIdentifier, Assert.IsType<HexToken>(identifier.Data[1]).Bytes.ToArray());
+        }
+
+        [Fact]
+        public void ChangingIdentifierShorterThan16BytesThrows()
+        {
+            using var document = PdfDocument.Open(IntegrationHelpers.GetDocumentPath("data.pdf"));
+            var builder = new PdfIncrementalUpdateBuilder(document);
+
+            Assert.Throws<ArgumentException>(() => builder.ChangingIdentifier = Array.Empty<byte>());
+            Assert.Throws<ArgumentException>(() => builder.ChangingIdentifier = new byte[15]);
         }
 
         [Fact]

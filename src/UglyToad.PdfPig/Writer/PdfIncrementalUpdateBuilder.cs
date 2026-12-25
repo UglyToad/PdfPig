@@ -27,11 +27,20 @@ namespace UglyToad.PdfPig.Writer
         private readonly List<StringToken> removedEmbeddedFiles = new();
         private long nextObjectNumber;
 
+        private byte[]? changingIdentifier;
+
         /// <summary>
         /// The changing identifier, the second element of the trailer's /ID (ISO 32000-2, 14.4).
-        /// If <see langword="null"/>, a random identifier is generated. For a document without /ID it is also used as the permanent identifier.
+        /// Must be at least 16 bytes (ISO 32000-2, Table 15). If <see langword="null"/>, a random identifier is generated.
+        /// For a document without /ID it is also used as the permanent identifier.
         /// </summary>
-        public byte[]? ChangingIdentifier { get; set; }
+        public byte[]? ChangingIdentifier
+        {
+            get => changingIdentifier;
+            set => changingIdentifier = value is { Length: < 16 }
+                ? throw new ArgumentException("ChangingIdentifier must be at least 16 bytes.", nameof(value))
+                : value;
+        }
 
         /// <summary>
         /// Create a new <see cref="PdfIncrementalUpdateBuilder"/> for the document.
