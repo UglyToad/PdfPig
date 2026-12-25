@@ -284,10 +284,9 @@
                 sumDiffSquaredX += x_diff * x_diff;
             }
 
-            var slope = sumProduct / sumDiffSquaredX;
-
             // Rotate the points to build the axis-aligned bounding box (AABB)
-            var angleRad = Math.Atan(slope); // -π/2 ≤ θ ≤ π/2
+            // The line is vertical if all points have the same X
+            var angleRad = sumDiffSquaredX > 0 ? Math.Atan(sumProduct / sumDiffSquaredX) : Math.PI / 2; // -π/2 ≤ θ ≤ π/2
             var cos = Math.Cos(angleRad);
             var sin = Math.Sin(angleRad);
 

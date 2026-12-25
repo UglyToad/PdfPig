@@ -628,6 +628,19 @@
             }
         }
 
+        [Fact]
+        public void OrientedBoundingBoxVerticalPoints()
+        {
+            var points = new[] { new PdfPoint(100, 10), new PdfPoint(100, 20), new PdfPoint(100, 30) };
+
+            var obb = GeometryExtensions.OrientedBoundingBox(points);
+
+            Assert.Equal(new PdfPoint(100, 10), obb.BottomLeft, PointComparer);
+            Assert.Equal(new PdfPoint(100, 30), obb.BottomRight, PointComparer);
+            Assert.Equal(new PdfPoint(100, 10), obb.TopLeft, PointComparer);
+            Assert.Equal(new PdfPoint(100, 30), obb.TopRight, PointComparer);
+        }
+
         [Theory]
         [MemberData(nameof(Issue458Data))]
         public void Issue458(PdfPoint[] points, PdfPoint[] expected)
