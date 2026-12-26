@@ -264,8 +264,10 @@
             // Fitting a line through the points
             double sumX = 0;
             double sumY = 0;
+            bool isVertical = true;
             for (int i = 0; i < points.Count; i++)
             {
+                isVertical &= points[i].X == points[0].X;
                 sumX += points[i].X;
                 sumY += points[i].Y;
             }
@@ -285,8 +287,8 @@
             }
 
             // Rotate the points to build the axis-aligned bounding box (AABB)
-            // The line is vertical if all points have the same X
-            var angleRad = sumDiffSquaredX > 0 ? Math.Atan(sumProduct / sumDiffSquaredX) : Math.PI / 2; // -π/2 ≤ θ ≤ π/2
+            // With equal X values, sumDiffSquaredX can be 0, or tiny because the mean is rounded
+            var angleRad = isVertical ? Math.PI / 2 : Math.Atan(sumProduct / sumDiffSquaredX); // -π/2 ≤ θ ≤ π/2
             var cos = Math.Cos(angleRad);
             var sin = Math.Sin(angleRad);
 
