@@ -116,7 +116,7 @@
                             gap = Math.Abs(gap);
                         }
 
-                        if (WhitespaceSizeStatistics.IsProbablyWhitespace(gap, previous))
+                        if (IsWhitespaceGap(page, i, previous, gap, options.NegativeGapAsWhitespace))
                         {
                             sb.Append(" ");
                             hasJustAddedWhitespace = true;
@@ -129,6 +129,58 @@
             }
 
             return sb.ToString();
+        }
+
+        /// <summary>
+        /// Whether the gap before the letter at <paramref name="index"/> is a space. A gap at least as wide as
+        /// <see cref="WhitespaceSizeStatistics"/> expects is one. A narrower gap, down to 12% of the point size,
+        /// is a space when it is clearly wider than the gaps on either side of it: justified lines that are set
+        /// tightly, as TeX does, have word spaces of about 17% of the point size, while the gaps inside their
+        /// words are close to 0. Letter-spaced text has even gaps between all its letters, so none stands out.
+        /// </summary>
+        private static bool IsWhitespaceGap(Page page, int index, Letter previous, double gap, bool negativeGapAsWhitespace)
+        {
+            if (WhitespaceSizeStatistics.IsProbablyWhitespace(gap, previous))
+            {
+                return true;
+            }
+
+            var pointSize = previous.PointSize;
+            if (gap <= pointSize * 0.12)
+            {
+                return false;
+            }
+
+            var before = GetGapBefore(page, index - 1, negativeGapAsWhitespace);
+            var after = GetGapBefore(page, index + 1, negativeGapAsWhitespace);
+            var neighbour = before.HasValue && after.HasValue
+                ? Math.Min(before.Value, after.Value)
+                : before ?? after ?? 0;
+
+            return gap > neighbour + pointSize * 0.06;
+        }
+
+        /// <summary>
+        /// The gap between the letter at <paramref name="index"/> and the letter drawn before it, when both are
+        /// visible letters on the same line, otherwise <see langword="null"/>.
+        /// </summary>
+        private static double? GetGapBefore(Page page, int index, bool negativeGapAsWhitespace)
+        {
+            if (index <= 0 || index >= page.Letters.Count)
+            {
+                return null;
+            }
+
+            var previous = page.Letters[index - 1];
+            var letter = page.Letters[index];
+            if (string.IsNullOrWhiteSpace(previous.Value) || string.IsNullOrWhiteSpace(letter.Value)
+                || Math.Abs(previous.StartBaseLine.Y - letter.StartBaseLine.Y) > previous.PointSize * 0.1)
+            {
+                return null;
+            }
+
+            var gap = letter.StartBaseLine.X - previous.EndBaseLine.X;
+            return negativeGapAsWhitespace ? Math.Abs(gap) : gap;
         }
 
         private static Letter GetNonWhitespacePrevious(Page page, int index)
