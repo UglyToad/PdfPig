@@ -4,6 +4,7 @@
     using Encryption;
     using Filters;
     using System;
+    using System.Buffers;
     using System.Collections.Generic;
     using System.Diagnostics;
     using System.Diagnostics.CodeAnalysis;
@@ -425,7 +426,7 @@
             const string streamPart = "stream";
             const string objPart = "obj";
 
-            if (TryReadUsingLength(inputBytes, length, startDataOffset, out var streamData))
+            if (TryReadUsingLength(streamDictionaryToken, length, startDataOffset, out var streamData))
             {
                 stream = new StreamToken(streamDictionaryToken, streamData);
                 return true;
@@ -619,9 +620,9 @@
             return location.Offset;
         }
 
-        private static bool TryReadUsingLength(IInputBytes inputBytes, long? length, long startDataOffset, [NotNullWhen(true)] out byte[]? data)
+        private bool TryReadUsingLength(DictionaryToken dictionary, long? length, long startDataOffset, out Memory<byte> data)
         {
-            data = null;
+            data = default;
 
             if (!length.HasValue || length.Value + startDataOffset >= inputBytes.Length)
             {
@@ -666,16 +667,17 @@
                 }
             }
 
-            inputBytes.Seek(startDataOffset);
-
-            data = new byte[(int)length.Value];
-
-            var countRead = inputBytes.Read(data);
-
-            if (countRead != data.Length)
+            if (parsingOptions.DeferImageData && length.Value is > 0 and <= int.MaxValue &&
+                encryptionHandler == NoOpEncryptionHandler.Instance &&
+                dictionary.TryGet(NameToken.Subtype, out NameToken subtype) && subtype.Equals(NameToken.Image))
             {
-                throw new InvalidOperationException($"Reading using the stream length failed to read as many bytes as the stream specified. Wanted {length.Value}, got {countRead} at {startDataOffset + 1}.");
+                // We have already verified endstream, so there is no need to seek back to the data yet.
+                data = new DeferredImageData(inputBytes, startDataOffset, (int)length.Value).Memory;
+                inputBytes.MoveNext();
+                return true;
             }
+
+            data = ReadStreamData(inputBytes, startDataOffset, (int)length.Value);
 
             inputBytes.Read(readBuffer);
             // Skip for the line break before 'endstream'.
@@ -693,6 +695,55 @@
             inputBytes.MoveNext();
 
             return true;
+        }
+
+        private static byte[] ReadStreamData(IInputBytes input, long offset, int length)
+        {
+            input.Seek(offset);
+            var data = new byte[length];
+            var countRead = input.Read(data);
+            if (countRead != data.Length)
+            {
+                throw new InvalidOperationException($"Reading using the stream length failed to read as many bytes as the stream specified. Wanted {length}, got {countRead} at {offset + 1}.");
+            }
+
+            return data;
+        }
+
+        // StreamToken and IPdfImage pass Memory<byte> through unchanged. CreateMemory exposes its length
+        // without calling GetSpan, so reading image metadata does not need a separate token or image type.
+        private sealed class DeferredImageData(IInputBytes input, long offset, int length) : MemoryManager<byte>
+        {
+            private readonly Lazy<byte[]> bytes = new Lazy<byte[]>(() =>
+            {
+                lock (input)
+                {
+                    var position = input.CurrentOffset;
+                    try
+                    {
+                        return ReadStreamData(input, offset, length);
+                    }
+                    finally
+                    {
+                        input.Seek(position);
+                    }
+                }
+            });
+
+            public override Memory<byte> Memory => CreateMemory(length);
+
+            public override Span<byte> GetSpan() => bytes.Value;
+
+            public override MemoryHandle Pin(int elementIndex = 0) => bytes.Value.AsMemory(elementIndex).Pin();
+
+            public override void Unpin()
+            {
+                // The array's MemoryHandle owns the pin.
+            }
+
+            protected override void Dispose(bool disposing)
+            {
+            }
         }
 
         private DictionaryToken GetStreamDictionary()
