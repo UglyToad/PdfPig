@@ -47,6 +47,25 @@
         }
 
         [Fact]
+        public void LetterSpacedWordsWithKerningAreNotSplit()
+        {
+            // Letter-spaced text as Chromium prints it: the kerned pairs 'TO', 'TA', 'VA' and 'Ta' are closer
+            // than the other letters, so the gap next to them is wider than its narrower neighbour.
+            var text = GetText((page, font) => AddLetterSpaced(page, font, ["TOTAL", "VALUE"], letterGap: 0.15 * FontSize, wordGap: 0.25 * FontSize,
+                kernedPairs: ["TO", "TA", "VA"], kerning: -0.1 * FontSize));
+
+            Assert.Equal("TOTAL VALUE", text);
+        }
+
+        [Fact]
+        public void LetterSpacedTwoLetterWordIsNotSplit()
+        {
+            var text = GetText((page, font) => AddLetterSpaced(page, font, ["NO"], letterGap: 0.15 * FontSize, wordGap: 0));
+
+            Assert.Equal("NO", text);
+        }
+
+        [Fact]
         public void TightlyJustifiedPaperHasItsSpaces()
         {
             using (var document = PdfDocument.Open(IntegrationHelpers.GetDocumentPath("journal.pone.0196757")))
@@ -91,14 +110,20 @@
             }
         }
 
-        private static void AddLetterSpaced(PdfPageBuilder page, PdfDocumentBuilder.AddedFont font, IReadOnlyList<string> words, double letterGap, double wordGap)
+        private static void AddLetterSpaced(PdfPageBuilder page, PdfDocumentBuilder.AddedFont font, IReadOnlyList<string> words, double letterGap, double wordGap,
+            IReadOnlyList<string> kernedPairs = null, double kerning = 0)
         {
             var x = 50d;
             foreach (var word in words)
             {
-                foreach (var character in word)
+                for (var i = 0; i < word.Length; i++)
                 {
-                    var letters = page.AddText(character.ToString(), FontSize, new PdfPoint(x, 700), font);
+                    if (i > 0 && kernedPairs != null && kernedPairs.Contains(word.Substring(i - 1, 2)))
+                    {
+                        x += kerning;
+                    }
+
+                    var letters = page.AddText(word[i].ToString(), FontSize, new PdfPoint(x, 700), font);
                     x = letters[0].EndBaseLine.X + letterGap;
                 }
 

@@ -134,9 +134,11 @@
         /// <summary>
         /// Whether the gap before the letter at <paramref name="index"/> is a space. A gap at least as wide as
         /// <see cref="WhitespaceSizeStatistics"/> expects is one. A narrower gap, down to 12% of the point size,
-        /// is a space when it is clearly wider than the gaps on either side of it: justified lines that are set
-        /// tightly, as TeX does, have word spaces of about 17% of the point size, while the gaps inside their
-        /// words are close to 0. Letter-spaced text has even gaps between all its letters, so none stands out.
+        /// is a space when it is clearly wider than the median of the gaps around it on the same line: justified
+        /// lines that are set tightly, as TeX does, have word spaces of about 17% of the point size, while most
+        /// gaps around them are inside words and close to 0. Letter-spaced text has even gaps between its letters,
+        /// so none stands out, also next to a kerned pair whose gap is narrower. Without other gaps on the line
+        /// to compare with, only the wider limit applies.
         /// </summary>
         private static bool IsWhitespaceGap(Page page, int index, Letter previous, double gap, bool negativeGapAsWhitespace)
         {
@@ -151,13 +153,45 @@
                 return false;
             }
 
-            var before = GetGapBefore(page, index - 1, negativeGapAsWhitespace);
-            var after = GetGapBefore(page, index + 1, negativeGapAsWhitespace);
-            var neighbour = before.HasValue && after.HasValue
-                ? Math.Min(before.Value, after.Value)
-                : before ?? after ?? 0;
+            var median = GetMedianGap(page, index, negativeGapAsWhitespace);
+            return median.HasValue && gap > median.Value + pointSize * 0.06;
+        }
 
-            return gap > neighbour + pointSize * 0.06;
+        /// <summary>
+        /// The median of up to 8 gaps on each side of the letter at <paramref name="index"/>, on the same line,
+        /// without the gap before that letter, or <see langword="null"/> when there are none.
+        /// </summary>
+        private static double? GetMedianGap(Page page, int index, bool negativeGapAsWhitespace)
+        {
+            const int maxGapsPerSide = 8;
+            var gaps = new List<double>();
+            foreach (var step in new[] { -1, 1 })
+            {
+                var count = 0;
+                for (var i = index + step; i > 0 && i < page.Letters.Count && count < maxGapsPerSide; i += step)
+                {
+                    var previous = page.Letters[i - 1];
+                    if (Math.Abs(previous.StartBaseLine.Y - page.Letters[i].StartBaseLine.Y) > previous.PointSize * 0.1)
+                    {
+                        break;
+                    }
+
+                    var gap = GetGapBefore(page, i, negativeGapAsWhitespace);
+                    if (gap.HasValue)
+                    {
+                        gaps.Add(gap.Value);
+                        count++;
+                    }
+                }
+            }
+
+            if (gaps.Count == 0)
+            {
+                return null;
+            }
+
+            gaps.Sort();
+            return gaps[gaps.Count / 2];
         }
 
         /// <summary>
