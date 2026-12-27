@@ -1,5 +1,6 @@
 namespace UglyToad.PdfPig.Tests.Integration;
 
+using System.Runtime.InteropServices;
 using PdfPig.Core;
 
 public class DeferredImageDataTests
@@ -36,6 +37,10 @@ public class DeferredImageDataTests
         Assert.Equal(defer ? 0 : 1, stream.ImageReads);
 
         var position = stream.Position;
+        // FlateFilter can wrap the compressed bytes without copying when the array is available.
+        Assert.True(MemoryMarshal.TryGetArray<byte>(image.RawMemory, out var segment));
+        Assert.Equal(Length, segment.Count);
+        Assert.True(segment.AsSpan().Overlaps(image.RawBytes));
         Assert.Equal((byte)'a', image.RawBytes[0]);
         Assert.True(image.TryGetBytesAsMemory(out var decoded));
         Assert.Equal((byte)'a', decoded.Span[Length - 1]);

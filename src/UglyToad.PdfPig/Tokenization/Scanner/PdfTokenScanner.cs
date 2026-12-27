@@ -734,6 +734,12 @@
 
             public override Span<byte> GetSpan() => bytes.Value;
 
+            protected override bool TryGetArray(out ArraySegment<byte> segment)
+            {
+                segment = new ArraySegment<byte>(bytes.Value);
+                return true;
+            }
+
             public override MemoryHandle Pin(int elementIndex = 0) => bytes.Value.AsMemory(elementIndex).Pin();
 
             public override void Unpin()
