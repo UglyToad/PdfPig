@@ -18,12 +18,12 @@ jobs:
         pair: ["0000-0001", "0002-0003", "0004-0005", "0006-0007", "0008-0009", "0010-0011", "0012-0013"]
 
     steps:
-      - uses: actions/checkout@v2
+      - uses: actions/checkout@v2.8.0
         with:
           persist-credentials: false
 
       - name: Set up dotnet core
-        uses: actions/setup-dotnet@v3
+        uses: actions/setup-dotnet@v3.4.2
         with:
           dotnet-version: |
             8.0.x
@@ -31,7 +31,7 @@ jobs:
           
       - name: Restore corpus cache
         id: restore-corpus
-        uses: actions/cache@v4
+        uses: actions/cache@v4.3.0
         with:
           path: corpus/
           key: ${{ runner.os }}-pdf-corpus-${{ matrix.pair }}
