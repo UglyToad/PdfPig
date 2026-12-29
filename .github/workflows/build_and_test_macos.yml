@@ -6,11 +6,16 @@ on:
   pull_request:
     branches: [ master ]
 
+permissions:
+  contents: read
+
 jobs:
   build:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@master
+        with:
+          persist-credentials: false
 
       - name: Set up dotnet core
         uses: actions/setup-dotnet@v4

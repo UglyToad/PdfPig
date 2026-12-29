@@ -21,6 +21,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0  # important: get full history and all tags
+          persist-credentials: false
 
       # Find the latest unpublished tag that is on master
       - name: Find latest unpublished tag on master
@@ -61,6 +62,7 @@ jobs:
         with:
           ref: ${{ env.TAG }}
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Verify tag points to master
         shell: bash
