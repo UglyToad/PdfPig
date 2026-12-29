@@ -92,6 +92,10 @@ In general the aim is for objects to be immutable and avoid state as much as pos
 
 The code base is still evolving towards an established design, meanwhile consult the existing code for examples of style, naming, etc.
 
+### Changing the Workflows ###
+
+The commit of every action used in `.github/workflows` is recorded in `.github/workflows/actions.lock`. When you add an action or change its version, run `gh actions-lock` from the root of the repository and commit the updated file with the workflow, otherwise the job that uses the action fails. The command is a GitHub CLI extension, installed with `gh extension install github/gh-actions-lock`.
+
 ## Issues ##
 
 Issue reports help us improve the software for all users and are very valuable. However it is extremely difficult to assist people if issue reports lack some key information. Please provide as far as possible:
