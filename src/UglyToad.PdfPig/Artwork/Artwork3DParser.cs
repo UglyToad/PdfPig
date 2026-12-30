@@ -38,7 +38,7 @@ namespace UglyToad.PdfPig.Artwork
                     token = scanner.Get(reference.Data)?.Data;
                 }
             }
-            catch
+            catch (Exception ex) when (!ex.IsInputStreamFailure())
             {
                 return null;
             }

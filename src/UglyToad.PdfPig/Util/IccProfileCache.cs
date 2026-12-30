@@ -60,7 +60,7 @@ namespace UglyToad.PdfPig.Util
             {
                 bytes = profileStream.Decode(filterProvider, scanner);
             }
-            catch (Exception ex)
+            catch (Exception ex) when (!ex.IsInputStreamFailure())
             {
                 log?.Warn($"An ICC profile stream could not be decoded ({ex.Message}); " +
                           "the colour space will use its alternate.");

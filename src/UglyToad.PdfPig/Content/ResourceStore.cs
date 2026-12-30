@@ -272,7 +272,7 @@
                 {
                     patternsProperties[name] = PatternParser.Create(namePatternPair.Value, scanner, this, filterProvider);
                 }
-                catch (Exception ex)
+                catch (Exception ex) when (!ex.IsInputStreamFailure())
                 {
                     Logger.Error($"Failed to load pattern '{name}' from resource dictionary: {ex.Message}");
                     patternsProperties[name] = null!;
@@ -361,7 +361,7 @@
                         loadedFont.Details?.SetFontDictionaryReference(reference);
                         loadedFonts[reference] = loadedFont;
                     }
-                    catch
+                    catch (Exception ex) when (!ex.IsInputStreamFailure())
                     {
                         if (!parsingOptions.SkipMissingFonts)
                         {
@@ -377,7 +377,7 @@
                     {
                         fonts[name] = new FontResource(fontFactory.Get(fd));
                     }
-                    catch
+                    catch (Exception ex) when (!ex.IsInputStreamFailure())
                     {
                         if (!parsingOptions.SkipMissingFonts)
                         {

@@ -535,7 +535,7 @@ namespace UglyToad.PdfPig.Artwork
                     return Artwork3DFormat.Prc;
                 }
             }
-            catch
+            catch (Exception ex) when (!ex.IsInputStreamFailure())
             {
                 // An undecodable asset is not 3D artwork we can hand out.
             }

@@ -144,7 +144,7 @@ internal static class XrefStreamParser
             // exception the caller sees, rather than ending as "could not find an xref trailer".
             throw;
         }
-        catch (Exception ex)
+        catch (Exception ex) when (!ex.IsInputStreamFailure())
         {
             log.Error($"Failed to parse the XRef stream at {xrefOffset}", ex);
             return null;
