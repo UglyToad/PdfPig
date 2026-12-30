@@ -9,64 +9,49 @@
     {
         private readonly byte[] data;
         private readonly int bytesPerPixel;
-        private readonly int width;
         private readonly Palette? palette;
         private readonly ColorType colorType;
-        private readonly int rowOffset;
         private readonly int bitDepth;
+        private readonly int rowStride;
 
         /// <summary>
         /// Create a new <see cref="RawPngData"/>.
         /// </summary>
-        /// <param name="data">The decoded pixel data as bytes.</param>
+        /// <param name="data">The decoded pixel data as bytes, in the layout returned by <see cref="Decoder.Decode"/>.</param>
         /// <param name="bytesPerPixel">The number of bytes in each pixel.</param>
+        /// <param name="samplesPerPixel">The number of samples in each pixel.</param>
         /// <param name="palette">The palette for the image.</param>
         /// <param name="imageHeader">The image header.</param>
-        public RawPngData(byte[] data, int bytesPerPixel, Palette? palette, ImageHeader imageHeader)
+        public RawPngData(byte[] data, int bytesPerPixel, byte samplesPerPixel, Palette? palette, ImageHeader imageHeader)
         {
-            if (width < 0)
-            {
-                throw new ArgumentOutOfRangeException($"Width must be greater than or equal to 0, got {width}.");
-            }
-
             this.data = data ?? throw new ArgumentNullException(nameof(data));
             this.bytesPerPixel = bytesPerPixel;
             this.palette = palette;
-            
-            width = imageHeader.Width;
+
             colorType = imageHeader.ColorType;
-            rowOffset = imageHeader.InterlaceMethod == InterlaceMethod.Adam7 ? 0 : 1;
             bitDepth = imageHeader.BitDepth;
+
+            // Each row is a filter type byte followed by the packed samples, for both interlace methods.
+            rowStride = Decoder.BytesPerScanline(imageHeader, imageHeader.Width, samplesPerPixel) + 1;
         }
 
         public Pixel GetPixel(int x, int y)
         {
+            var rowStart = (y * rowStride) + 1;
+
             if (palette != null)
             {
-                var pixelsPerByte = (8 / bitDepth);
-
-                var bytesInRow = (1 + (width / pixelsPerByte));
-
-                var byteIndexInRow = x / pixelsPerByte;
-                var paletteIndex = (1 + (y * bytesInRow)) + byteIndexInRow;
-
-                var b = data[paletteIndex];
-
-                if (bitDepth == 8)
-                {
-                    return palette.GetPixel(b);
-                }
-
-                var withinByteIndex = x % pixelsPerByte;
-                var rightShift = 8 - ((withinByteIndex + 1) * bitDepth);
-                var indexActual = (b >> rightShift) & ((1 << bitDepth) - 1);
-
-                return palette.GetPixel(indexActual);
+                return palette.GetPixel(GetPackedSample(rowStart, x));
             }
 
-            var rowStartPixel = (rowOffset + (rowOffset * y)) + (bytesPerPixel * width * y);
+            if (bitDepth < 8)
+            {
+                // Grayscale with 1, 2 or 4 bits, scaled to 8 bits.
+                var gray = (byte)(GetPackedSample(rowStart, x) * 255 / ((1 << bitDepth) - 1));
+                return new Pixel(gray, gray, gray, 255, true);
+            }
 
-            var pixelStartIndex = rowStartPixel + (bytesPerPixel * x);
+            var pixelStartIndex = rowStart + (bytesPerPixel * x);
 
             var first = data[pixelStartIndex];
 
@@ -122,6 +107,23 @@
                 default:
                     throw new InvalidOperationException($"Unrecognized number of bytes per pixel: {bytesPerPixel}.");
             }
+        }
+
+        /// <summary>
+        /// Reads the sample of a pixel with a single sample of <see cref="bitDepth"/> bits (1, 2, 4 or 8).
+        /// </summary>
+        private int GetPackedSample(int rowStart, int x)
+        {
+            if (bitDepth == 8)
+            {
+                return data[rowStart + x];
+            }
+
+            var pixelsPerByte = 8 / bitDepth;
+            var b = data[rowStart + (x / pixelsPerByte)];
+            var withinByteIndex = x % pixelsPerByte;
+            var rightShift = 8 - ((withinByteIndex + 1) * bitDepth);
+            return (b >> rightShift) & ((1 << bitDepth) - 1);
         }
 
         private static byte ToSingleByte(byte first, byte second)
