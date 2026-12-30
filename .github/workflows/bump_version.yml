@@ -12,9 +12,10 @@ jobs:
     runs-on: windows-2022
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4.4.0
         with:
           fetch-depth: 0
+          persist-credentials: false # create-pull-request pushes with its own token input
 
       - name: Calculate next version
         id: version
@@ -31,7 +32,7 @@ jobs:
           git commit -am "Bump version to $newVer"
 
       - name: Create Pull Request
-        uses: peter-evans/create-pull-request@v6
+        uses: peter-evans/create-pull-request@v6.1.0
         with:
           branch: bump/${{ env.NEW_VERSION }}
           base: master

@@ -6,14 +6,19 @@ on:
   workflow_dispatch:
   workflow_call:
 
+permissions:
+  contents: read
+
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v2
+      - uses: actions/checkout@v2.8.0
+        with:
+          persist-credentials: false
 
       - name: Set up dotnet core
-        uses: actions/setup-dotnet@v3
+        uses: actions/setup-dotnet@v3.4.2
         with:
           dotnet-version: |
             8.0.x
@@ -21,21 +26,21 @@ jobs:
 
       - name: Restore cached part 1
         id: restore-cache-p1
-        uses: actions/cache@v4
+        uses: actions/cache@v4.3.0
         with:
           path: archive/part1-archive.7z
           key: ${{ runner.os }}-part-1
 
       - name: Restore cached part 2
         id: restore-cache-p2
-        uses: actions/cache@v4
+        uses: actions/cache@v4.3.0
         with:
           path: archive/part2-archive.7z
           key: ${{ runner.os }}-part-2
 
       - name: Restore cached part 3
         id: restore-cache-p3
-        uses: actions/cache@v4
+        uses: actions/cache@v4.3.0
         with:
           path: archive/part3-archive.7z
           key: ${{ runner.os }}-part-3

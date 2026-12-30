@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write # Grant write permission for tagging
+  contents: read # The publish job asks for the write scope it needs to push the tag
 
 jobs:
   check_publish_needed:
@@ -15,9 +15,10 @@ jobs:
     outputs:
       should_run: ${{ steps.check.outputs.should_run }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4.4.0
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Fetch tags
         run: git fetch --tags
@@ -47,10 +48,10 @@ jobs:
       contents: write # Job-level permissions replace the top-level ones; needed to push the tag
       id-token: write # NuGet trusted publishing (OIDC)
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4.4.0
 
       - name: Set up dotnet core
-        uses: actions/setup-dotnet@v4
+        uses: actions/setup-dotnet@v4.3.1
         with:
           dotnet-version: |
             2.1.x
@@ -59,7 +60,7 @@ jobs:
             9.0.x
 
       - name: Add msbuild to PATH
-        uses: microsoft/setup-msbuild@v1.0.2
+        uses: microsoft/setup-msbuild@v2.0.0
 
       - name: Write nightly version to projects
         run: |
@@ -73,7 +74,7 @@ jobs:
 
       - name: NuGet login (OIDC)
         id: login
-        uses: NuGet/login@v1
+        uses: NuGet/login@v1.2.0
         with:
           user: ${{ secrets.NUGET_USER }} # nuget.org profile name, not email
 
