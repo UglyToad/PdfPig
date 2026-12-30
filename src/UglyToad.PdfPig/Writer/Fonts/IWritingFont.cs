@@ -10,9 +10,15 @@
 
         string Name { get; }
 
-        bool TryGetBoundingBox(char character, out PdfRectangle boundingBox);
+        /// <summary>
+        /// Gets the bounding box of the glyph for a Unicode code point, which may be outside the Basic Multilingual Plane.
+        /// </summary>
+        bool TryGetBoundingBox(int codePoint, out PdfRectangle boundingBox);
 
-        bool TryGetAdvanceWidth(char character, out double width);
+        /// <summary>
+        /// Gets the advance width of the glyph for a Unicode code point, which may be outside the Basic Multilingual Plane.
+        /// </summary>
+        bool TryGetAdvanceWidth(int codePoint, out double width);
 
         TransformationMatrix GetFontMatrix();
 
@@ -21,6 +27,6 @@
         /// <summary>
         /// Adds the character code which selects the glyph for the character to the bytes of a string shown by a text operator.
         /// </summary>
-        void AppendCharacterCode(char character, List<byte> textBytes);
+        void AppendCharacterCode(int codePoint, List<byte> textBytes);
     }
 }

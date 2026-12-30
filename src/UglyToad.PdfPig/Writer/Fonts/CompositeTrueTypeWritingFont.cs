@@ -15,16 +15,19 @@ namespace UglyToad.PdfPig.Writer.Fonts
     /// <summary>
     /// A TrueType font written as a Type 0 font with the Identity-H encoding and a CIDFontType2 descendant.
     /// Each character gets a 2-byte code in order of first use, which is also its glyph index in the embedded subset.
+    /// A character outside the Basic Multilingual Plane is one code point, so it gets one code, and its glyph comes from the
+    /// font's Windows Unicode full repertoire (3, 10) cmap subtable.
     /// </summary>
     internal sealed class CompositeTrueTypeWritingFont : IWritingFont
     {
         private readonly TrueTypeFont font;
         private readonly ReadOnlyMemory<byte> fontFileBytes;
         private readonly ICMapSubTable unicodeCMap;
+        private readonly ICMapSubTable? unicodeFullCMap;
 
         private readonly object mappingLock = new object();
-        private readonly Dictionary<char, ushort> characterCodes = new Dictionary<char, ushort>();
-        private readonly List<char> characters = new List<char>();
+        private readonly Dictionary<int, ushort> characterCodes = new Dictionary<int, ushort>();
+        private readonly List<int> codePoints = new List<int>();
 
         public bool HasWidths { get; } = true;
 
@@ -36,19 +39,20 @@ namespace UglyToad.PdfPig.Writer.Fonts
             this.fontFileBytes = fontFileBytes;
             unicodeCMap = font.WindowsUnicodeCMap
                 ?? throw new InvalidFontFormatException("A composite font requires a Windows Unicode (platform 3, encoding 1) cmap subtable.");
+            unicodeFullCMap = font.WindowsUnicodeFullCMap;
         }
 
-        public bool TryGetBoundingBox(char character, out PdfRectangle boundingBox)
+        public bool TryGetBoundingBox(int codePoint, out PdfRectangle boundingBox)
         {
             boundingBox = default;
-            return TryGetGlyphIndex(character, out var glyphIndex)
+            return TryGetGlyphIndex(codePoint, out var glyphIndex)
                    && font.TryGetBoundingBox(glyphIndex, _ => glyphIndex, out boundingBox);
         }
 
-        public bool TryGetAdvanceWidth(char character, out double width)
+        public bool TryGetAdvanceWidth(int codePoint, out double width)
         {
             width = 0;
-            return TryGetGlyphIndex(character, out var glyphIndex)
+            return TryGetGlyphIndex(codePoint, out var glyphIndex)
                    && font.TryGetAdvanceWidth(glyphIndex, _ => glyphIndex, out width);
         }
 
@@ -58,16 +62,16 @@ namespace UglyToad.PdfPig.Writer.Fonts
             return TransformationMatrix.FromValues(1.0 / unitsPerEm, 0, 0, 1.0 / unitsPerEm, 0, 0);
         }
 
-        public void AppendCharacterCode(char character, List<byte> textBytes)
+        public void AppendCharacterCode(int codePoint, List<byte> textBytes)
         {
-            var code = GetCharacterCode(character);
+            var code = GetCharacterCode(codePoint);
             textBytes.Add((byte)(code >> 8));
             textBytes.Add((byte)code);
         }
 
         public IndirectReferenceToken WriteFont(IPdfStreamWriter writer, IndirectReferenceToken? reservedIndirect = null)
         {
-            var subsetBytes = TrueTypeSubsetter.Subset(fontFileBytes.ToArray(), new TrueTypeSubsetEncoding(characters));
+            var subsetBytes = TrueTypeSubsetter.Subset(fontFileBytes.ToArray(), new TrueTypeSubsetEncoding(codePoints));
             var fontFile = writer.WriteToken(DataCompressor.CompressToStream(subsetBytes));
 
             var subset = TrueTypeFontParser.Parse(new TrueTypeDataBytes(new MemoryInputBytes(subsetBytes)));
@@ -94,7 +98,7 @@ namespace UglyToad.PdfPig.Writer.Fonts
                 { NameToken.CidToGidMap, NameToken.Identity }
             };
 
-            if (characters.Count > 0)
+            if (codePoints.Count > 0)
             {
                 cidFontDictionary[NameToken.W] = new ArrayToken(new IToken[] { new NumericToken(1), GetWidths() });
             }
@@ -118,30 +122,32 @@ namespace UglyToad.PdfPig.Writer.Fonts
                 : writer.WriteToken(dictionary);
         }
 
-        private bool TryGetGlyphIndex(char character, out int glyphIndex)
+        private bool TryGetGlyphIndex(int codePoint, out int glyphIndex)
         {
-            glyphIndex = unicodeCMap.CharacterCodeToGlyphIndex(character);
+            // Only a format 12 or 13 subtable, which fonts put under (3, 10), maps a code point outside the Basic Multilingual Plane.
+            var cmap = codePoint > char.MaxValue ? unicodeFullCMap : unicodeCMap;
+            glyphIndex = cmap?.CharacterCodeToGlyphIndex(codePoint) ?? 0;
             return glyphIndex != 0;
         }
 
-        private ushort GetCharacterCode(char character)
+        private ushort GetCharacterCode(int codePoint)
         {
             lock (mappingLock)
             {
-                if (characterCodes.TryGetValue(character, out var code))
+                if (characterCodes.TryGetValue(codePoint, out var code))
                 {
                     return code;
                 }
 
-                if (characters.Count == ushort.MaxValue)
+                if (codePoints.Count == ushort.MaxValue)
                 {
                     throw new NotSupportedException($"Cannot support more than {ushort.MaxValue} separate characters in a composite font.");
                 }
 
                 // Code 0 selects the .notdef glyph, so the characters take the codes from 1 onwards.
-                code = (ushort)(characters.Count + 1);
-                characters.Add(character);
-                characterCodes[character] = code;
+                code = (ushort)(codePoints.Count + 1);
+                codePoints.Add(codePoint);
+                characterCodes[codePoint] = code;
 
                 return code;
             }
@@ -154,9 +160,9 @@ namespace UglyToad.PdfPig.Writer.Fonts
         private string GetSubsetTag()
         {
             var hash = 17u;
-            foreach (var character in characters)
+            foreach (var codePoint in codePoints)
             {
-                hash = unchecked((hash * 31) + character);
+                hash = unchecked((hash * 31) + (uint)codePoint);
             }
 
             var tag = new char[7];
@@ -174,11 +180,11 @@ namespace UglyToad.PdfPig.Writer.Fonts
         private ArrayToken GetWidths()
         {
             var scaling = 1000.0 / font.TableRegister.HeaderTable.UnitsPerEm;
-            var widths = new IToken[characters.Count];
+            var widths = new IToken[codePoints.Count];
 
-            for (var i = 0; i < characters.Count; i++)
+            for (var i = 0; i < codePoints.Count; i++)
             {
-                TryGetAdvanceWidth(characters[i], out var width);
+                TryGetAdvanceWidth(codePoints[i], out var width);
                 widths[i] = new NumericToken(Math.Round(width * scaling, 2));
             }
 
