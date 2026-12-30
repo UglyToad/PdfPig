@@ -26,7 +26,7 @@
         /// </summary>
         public static byte[] ConvertToCMapStream(IReadOnlyDictionary<char, byte> unicodeToCharacterCode)
         {
-            return ConvertToCMapStream(unicodeToCharacterCode.Select(x => new KeyValuePair<int, int>(x.Key, x.Value)).ToList(), 1);
+            return ConvertToCMapStream(unicodeToCharacterCode.Select(x => new KeyValuePair<int, int>(x.Key, x.Value)).ToArray(), 1);
         }
 
         /// <summary>
@@ -35,7 +35,7 @@
         /// </summary>
         public static byte[] ConvertToCMapStream(IReadOnlyDictionary<int, ushort> unicodeToCharacterCode)
         {
-            return ConvertToCMapStream(unicodeToCharacterCode.Select(x => new KeyValuePair<int, int>(x.Key, x.Value)).ToList(), 2);
+            return ConvertToCMapStream(unicodeToCharacterCode.Select(x => new KeyValuePair<int, int>(x.Key, x.Value)).ToArray(), 2);
         }
 
         private static byte[] ConvertToCMapStream(IReadOnlyList<KeyValuePair<int, int>> unicodeToCharacterCode, int characterCodeLength)

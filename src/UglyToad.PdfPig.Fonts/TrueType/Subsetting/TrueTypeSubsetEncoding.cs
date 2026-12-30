@@ -28,7 +28,7 @@
         public TrueTypeSubsetEncoding(IReadOnlyList<char> characters)
         {
             Characters = characters;
-            CodePoints = characters.Select(x => (int)x).ToList();
+            CodePoints = characters.Select(x => (int)x).ToArray();
         }
 
         /// <summary>
@@ -38,7 +38,7 @@
         public TrueTypeSubsetEncoding(IReadOnlyList<int> codePoints)
         {
             CodePoints = codePoints;
-            Characters = codePoints.Select(x => x <= char.MaxValue ? (char)x : '\uFFFD').ToList();
+            Characters = codePoints.Select(x => x <= char.MaxValue ? (char)x : '\uFFFD').ToArray();
         }
     }
 }

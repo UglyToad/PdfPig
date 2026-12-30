@@ -9,7 +9,7 @@ namespace UglyToad.PdfPig.Fonts.TrueType.Tables.CMapSubTables
     /// Fonts use it with the Windows Unicode full repertoire encoding (3, 10) to map characters outside the Basic
     /// Multilingual Plane.
     /// </summary>
-    internal class SegmentedCoverageCMapTable : ICMapSubTable, IWriteable
+    internal sealed class SegmentedCoverageCMapTable : ICMapSubTable, IWriteable
     {
         private const ushort Format = 12;
         private const int HeaderLength = 16;
