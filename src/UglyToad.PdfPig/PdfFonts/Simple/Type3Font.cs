@@ -89,17 +89,98 @@
                 return false;
             }
 
-            try
+            var name = encoding.GetName(characterCode);
+
+            // Type 3 glyph names are only keys into CharProcs (ISO 32000-1:2008, 9.6.6.3), so the number in
+            // a "cNNN" name is not a Unicode value and the cNNN rule of GlyphList does not apply. Producers
+            // use these names as the character code in hexadecimal (/C43 for 0x43, 'C') or as a counter in
+            // order of first use (/c1, /c2, ...). When no method yields a Unicode value the reader may choose
+            // one (9.10.2): the character code is used.
+            if (HasCNumberComponent(name))
             {
-                var name = encoding.GetName(characterCode);
-                value = GlyphList.AdobeGlyphList.NameToUnicode(name);
+                value = ((char)characterCode).ToString();
+                return true;
             }
-            catch
+
+            return TryGetUnicodeFromGlyphName(name, out value);
+        }
+
+        /// <summary>
+        /// Resolves a glyph name to Unicode using the Adobe Glyph List (ISO 32000-1:2008, 9.10.2).
+        /// A name that maps to an empty string, such as /df_14_ or /Century_Expanded33 whose components
+        /// are all unknown, is unresolved, so the character code is used instead.
+        /// </summary>
+        private static bool TryGetUnicodeFromGlyphName(string name, [NotNullWhen(true)] out string? value)
+        {
+            value = null;
+
+            if (string.IsNullOrEmpty(name) || name == GlyphList.NotDefined)
             {
                 return false;
             }
 
-            return value is not null;
+            string? result;
+            try
+            {
+                result = GlyphList.AdobeGlyphList.NameToUnicode(name);
+            }
+            catch
+            {
+                // Malformed names, e.g. uniD800.
+                return false;
+            }
+
+            if (string.IsNullOrEmpty(result))
+            {
+                return false;
+            }
+
+            value = result;
+            return true;
+        }
+
+        // AGL: only the part before the first period is relevant, then components are split on underscores.
+        private static string[] GetGlyphNameComponents(string name)
+        {
+            var dot = name.IndexOf('.');
+            var baseName = dot > 0 ? name.Substring(0, dot) : name;
+            return baseName.Split('_');
+        }
+
+        // True when any component of the glyph name is a cNNN name, e.g. c65, c65.alt or a_c66.
+        private static bool HasCNumberComponent(string name)
+        {
+            foreach (var component in GetGlyphNameComponents(name))
+            {
+                if (IsCNumberName(component))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        // Matches "c" or "C" followed by decimal or hexadecimal digits, e.g. c1, C117 or C2f.
+        // No Adobe Glyph List name has this form.
+        private static bool IsCNumberName(string component)
+        {
+            if (component.Length < 2 || (component[0] != 'c' && component[0] != 'C'))
+            {
+                return false;
+            }
+
+            for (var i = 1; i < component.Length; i++)
+            {
+                var c = component[i];
+                var isHexDigit = (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
+                if (!isHexDigit)
+                {
+                    return false;
+                }
+            }
+
+            return true;
         }
 
         private double GetWidth(int characterCode)
