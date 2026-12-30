@@ -219,6 +219,7 @@
 
             var fontFactory = new FontFactory(
                 parsingOptions.Logger,
+                pdfScanner,
                 type0Handler,
                 trueTypeHandler,
                 type1Handler,
