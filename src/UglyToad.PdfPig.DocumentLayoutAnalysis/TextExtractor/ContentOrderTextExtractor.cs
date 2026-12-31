@@ -116,7 +116,7 @@
                             gap = Math.Abs(gap);
                         }
 
-                        if (WhitespaceSizeStatistics.IsProbablyWhitespace(gap, previous))
+                        if (IsWhitespaceGap(page, i, previous, gap, options.NegativeGapAsWhitespace))
                         {
                             sb.Append(" ");
                             hasJustAddedWhitespace = true;
@@ -129,6 +129,92 @@
             }
 
             return sb.ToString();
+        }
+
+        /// <summary>
+        /// Whether the gap before the letter at <paramref name="index"/> is a space. A gap at least as wide as
+        /// <see cref="WhitespaceSizeStatistics"/> expects is one. A narrower gap, down to 12% of the point size,
+        /// is a space when it is clearly wider than the median of the gaps around it on the same line: justified
+        /// lines that are set tightly, as TeX does, have word spaces of about 17% of the point size, while most
+        /// gaps around them are inside words and close to 0. Letter-spaced text has even gaps between its letters,
+        /// so none stands out, also next to a kerned pair whose gap is narrower. Without other gaps on the line
+        /// to compare with, only the wider limit applies.
+        /// </summary>
+        private static bool IsWhitespaceGap(Page page, int index, Letter previous, double gap, bool negativeGapAsWhitespace)
+        {
+            if (WhitespaceSizeStatistics.IsProbablyWhitespace(gap, previous))
+            {
+                return true;
+            }
+
+            var pointSize = previous.PointSize;
+            if (gap <= pointSize * 0.12)
+            {
+                return false;
+            }
+
+            var median = GetMedianGap(page, index, negativeGapAsWhitespace);
+            return median.HasValue && gap > median.Value + pointSize * 0.06;
+        }
+
+        /// <summary>
+        /// The median of up to 8 gaps on each side of the letter at <paramref name="index"/>, on the same line,
+        /// without the gap before that letter, or <see langword="null"/> when there are none.
+        /// </summary>
+        private static double? GetMedianGap(Page page, int index, bool negativeGapAsWhitespace)
+        {
+            const int maxGapsPerSide = 8;
+            var gaps = new List<double>();
+            foreach (var step in new[] { -1, 1 })
+            {
+                var count = 0;
+                for (var i = index + step; i > 0 && i < page.Letters.Count && count < maxGapsPerSide; i += step)
+                {
+                    var previous = page.Letters[i - 1];
+                    if (Math.Abs(previous.StartBaseLine.Y - page.Letters[i].StartBaseLine.Y) > previous.PointSize * 0.1)
+                    {
+                        break;
+                    }
+
+                    var gap = GetGapBefore(page, i, negativeGapAsWhitespace);
+                    if (gap.HasValue)
+                    {
+                        gaps.Add(gap.Value);
+                        count++;
+                    }
+                }
+            }
+
+            if (gaps.Count == 0)
+            {
+                return null;
+            }
+
+            gaps.Sort();
+            return gaps[gaps.Count / 2];
+        }
+
+        /// <summary>
+        /// The gap between the letter at <paramref name="index"/> and the letter drawn before it, when both are
+        /// visible letters on the same line, otherwise <see langword="null"/>.
+        /// </summary>
+        private static double? GetGapBefore(Page page, int index, bool negativeGapAsWhitespace)
+        {
+            if (index <= 0 || index >= page.Letters.Count)
+            {
+                return null;
+            }
+
+            var previous = page.Letters[index - 1];
+            var letter = page.Letters[index];
+            if (string.IsNullOrWhiteSpace(previous.Value) || string.IsNullOrWhiteSpace(letter.Value)
+                || Math.Abs(previous.StartBaseLine.Y - letter.StartBaseLine.Y) > previous.PointSize * 0.1)
+            {
+                return null;
+            }
+
+            var gap = letter.StartBaseLine.X - previous.EndBaseLine.X;
+            return negativeGapAsWhitespace ? Math.Abs(gap) : gap;
         }
 
         private static Letter GetNonWhitespacePrevious(Page page, int index)
