@@ -1218,6 +1218,72 @@
         }
 
         [Fact]
+        public void PdfAXmpMetadataRemovesDuplicateDescriptionAttributes()
+        {
+            XNamespace rdf = "http://www.w3.org/1999/02/22-rdf-syntax-ns#";
+            XNamespace adobePdf = "http://ns.adobe.com/pdf/1.3/";
+            XNamespace basic = "http://ns.adobe.com/xap/1.0/";
+
+            var customXmp = new XDocument(
+                new XElement(XNamespace.Get("adobe:ns:meta/") + "xmpmeta",
+                    new XElement(rdf + "RDF",
+                        new XElement(rdf + "Description",
+                            new XAttribute(rdf + "about", string.Empty),
+                            new XAttribute(XNamespace.Xmlns + "pdf", adobePdf),
+                            new XAttribute(XNamespace.Xmlns + "xmp", basic),
+                            new XAttribute(adobePdf + "Keywords", "stale"),
+                            new XAttribute(basic + "CreateDate", "2020-01-01T00:00:00Z")))));
+
+            var builder = new PdfDocumentBuilder
+            {
+                ArchiveStandard = PdfAStandard.A2B
+            };
+
+            builder.AddPage(PageSize.A4);
+            builder.DocumentInformation.Keywords = "fresh";
+            builder.DocumentInformation.CreationDate = "D:20261230101500+00'00'";
+            builder.XmpMetadata = customXmp;
+
+            using var pdf = PdfDocument.Open(builder.Build(), ParsingOptions.LenientParsingOff);
+
+            Assert.True(pdf.TryGetXmpMetadata(out var xmp));
+            var xml = xmp.GetXDocument();
+
+            Assert.Equal("fresh", Assert.Single(xml.Descendants(adobePdf + "Keywords")).Value);
+            Assert.Equal("2026-12-30T10:15:00+00:00", Assert.Single(xml.Descendants(basic + "CreateDate")).Value);
+            Assert.Empty(xml.Descendants(rdf + "Description").Attributes(adobePdf + "Keywords"));
+            Assert.Empty(xml.Descendants(rdf + "Description").Attributes(basic + "CreateDate"));
+        }
+
+        [Fact]
+        public void PdfAXmpMetadataStripsInvalidXmlCharacters()
+        {
+            var builder = new PdfDocumentBuilder
+            {
+                ArchiveStandard = PdfAStandard.A2B
+            };
+
+            builder.AddPage(PageSize.A4);
+            builder.DocumentInformation.Title = "Title\0";
+            builder.DocumentInformation.Author = "Jane\u0004 Doe";
+            builder.DocumentInformation.Subject = "Sub\u0001ject";
+            builder.DocumentInformation.Keywords = "alpha\u0004, beta";
+
+            using var pdf = PdfDocument.Open(builder.Build(), ParsingOptions.LenientParsingOff);
+
+            Assert.True(pdf.TryGetXmpMetadata(out var xmp));
+            var xml = xmp.GetXDocument();
+
+            XNamespace dc = "http://purl.org/dc/elements/1.1/";
+            XNamespace adobePdf = "http://ns.adobe.com/pdf/1.3/";
+
+            Assert.Equal("Title", Assert.Single(xml.Descendants(dc + "title")).Value.Trim());
+            Assert.Equal("Jane Doe", Assert.Single(xml.Descendants(dc + "creator")).Value.Trim());
+            Assert.Equal("Subject", Assert.Single(xml.Descendants(dc + "description")).Value.Trim());
+            Assert.Equal("alpha, beta", Assert.Single(xml.Descendants(adobePdf + "Keywords")).Value);
+        }
+
+        [Fact]
         public void CanAddEmbeddedFile()
         {
             var builder = new PdfDocumentBuilder();

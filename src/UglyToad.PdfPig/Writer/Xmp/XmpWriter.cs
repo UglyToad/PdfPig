@@ -2,6 +2,7 @@
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
+using System.Xml;
 using System.Xml.Linq;
 using UglyToad.PdfPig.Tokens;
 
@@ -120,8 +121,32 @@ namespace UglyToad.PdfPig.Writer.Xmp
                     continue;
                 }
 
+                if (value is string text)
+                {
+                    value = RemoveInvalidCharacters(text);
+                }
+
                 parent.Add(new XElement(xns + mapper.Name, value));
             }
+        }
+
+        private static string RemoveInvalidCharacters(string value)
+        {
+            var result = new StringBuilder(value.Length);
+            for (var i = 0; i < value.Length; i++)
+            {
+                if (XmlConvert.IsXmlChar(value[i]))
+                {
+                    result.Append(value[i]);
+                }
+                else if (i + 1 < value.Length && XmlConvert.IsXmlSurrogatePair(value[i + 1], value[i]))
+                {
+                    result.Append(value, i, 2);
+                    i++;
+                }
+            }
+
+            return result.ToString();
         }
 
         private static XElement? ToLanguageAlternative(XNamespace rdf, string? value)
@@ -132,7 +157,7 @@ namespace UglyToad.PdfPig.Writer.Xmp
             }
 
             return new XElement(rdf + "Alt",
-                new XElement(rdf + "li", new XAttribute(XNamespace.Xml + "lang", "x-default"), value));
+                new XElement(rdf + "li", new XAttribute(XNamespace.Xml + "lang", "x-default"), RemoveInvalidCharacters(value)));
         }
 
         private static XElement? ToSequence(XNamespace rdf, string? value)
@@ -143,7 +168,7 @@ namespace UglyToad.PdfPig.Writer.Xmp
             }
 
             // PDF/A-1 requires a single entry holding the whole of the Author string.
-            return new XElement(rdf + "Seq", new XElement(rdf + "li", value));
+            return new XElement(rdf + "Seq", new XElement(rdf + "li", RemoveInvalidCharacters(value)));
         }
 
         private static string? ToXmpDate(string? pdfDate)
@@ -291,21 +316,17 @@ namespace UglyToad.PdfPig.Writer.Xmp
                 XElement rdfMainNode = document.Descendants(XNamespace.Get(RdfNamespace) + "RDF").First();
                 XElement rdfCurrentNode = xdoc.Descendants(XNamespace.Get(RdfNamespace) + "RDF").First();
 
-                // Remove all children of rdf:Description which are already existing in the main node
+                // Remove all children and attributes of rdf:Description which are already existing in the main node
+                var existingNames = new HashSet<XName>(
+                    rdfMainNode
+                        .Descendants(XNamespace.Get(RdfNamespace) + "Description")
+                        .SelectMany(d => d.Elements())
+                        .Select(e => e.Name));
                 var allDescriptions = rdfCurrentNode.Elements().ToList();
                 foreach (var description in allDescriptions)
                 {
-                    foreach (XElement descriptionElement in description.Elements().ToList())
-                    {
-                        if (rdfMainNode.
-                            Descendants(XNamespace.Get(RdfNamespace) + "Description").
-                            SelectMany(d => d.Descendants()).
-                            Select(mx => mx.Name).
-                            Contains(descriptionElement.Name))
-                        {
-                            descriptionElement.Remove();
-                        }
-                    }
+                    description.Elements().Where(x => existingNames.Contains(x.Name)).Remove();
+                    description.Attributes().Where(x => existingNames.Contains(x.Name)).Remove();
                 }
 
                 rdfMainNode.Add(allDescriptions);
