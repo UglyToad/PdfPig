@@ -40,8 +40,9 @@
 
                 var bounds = annotation.Rectangle;
 
-                // Build in tolerance for letters close to the link region.
-                var tolerantBounds = new PdfRectangle(bounds.BottomLeft.Translate(-0.5, -0.5), bounds.TopRight.Translate(0.5, 0.5));
+                // Page rotation can reverse the corners. Expand in page coordinates without changing the link bounds.
+                var region = bounds.Normalise();
+                var tolerantBounds = new PdfRectangle(region.BottomLeft.Translate(-0.5, -0.5), region.TopRight.Translate(0.5, 0.5));
 
                 var linkLetters = new List<Letter>();
 
