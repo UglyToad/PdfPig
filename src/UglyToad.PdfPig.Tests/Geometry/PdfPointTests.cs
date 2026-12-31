@@ -629,6 +629,21 @@
         }
 
         [Theory]
+        [InlineData(100, 10, 20, 30)]
+        [InlineData(56.7, 10.3, 21.7, 34.9)] // The mean of the X values is not exactly 56.7
+        public void OrientedBoundingBoxVerticalPoints(double x, double bottom, double middle, double top)
+        {
+            var points = new[] { new PdfPoint(x, bottom), new PdfPoint(x, middle), new PdfPoint(x, top) };
+
+            var obb = GeometryExtensions.OrientedBoundingBox(points);
+
+            Assert.Equal(new PdfPoint(x, bottom), obb.BottomLeft, PointComparer);
+            Assert.Equal(new PdfPoint(x, top), obb.BottomRight, PointComparer);
+            Assert.Equal(new PdfPoint(x, bottom), obb.TopLeft, PointComparer);
+            Assert.Equal(new PdfPoint(x, top), obb.TopRight, PointComparer);
+        }
+
+        [Theory]
         [MemberData(nameof(Issue458Data))]
         public void Issue458(PdfPoint[] points, PdfPoint[] expected)
         {
