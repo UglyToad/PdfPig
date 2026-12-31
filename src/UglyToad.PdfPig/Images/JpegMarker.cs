@@ -7,6 +7,10 @@
         /// </summary>
         StartOfBaselineDctFrame = 0xC0,
         /// <summary>
+        /// Indicates that this is an extended sequential DCT-based JPEG, and specifies the width, height, number of components, and component subsampling.
+        /// </summary>
+        StartOfExtendedSequentialDctFrame = 0xC1,
+        /// <summary>
         /// Indicates that this is a progressive DCT-based JPEG, and specifies the width, height, number of components, and component subsampling.
         /// </summary>
         StartOfProgressiveDctFrame = 0xC2,
