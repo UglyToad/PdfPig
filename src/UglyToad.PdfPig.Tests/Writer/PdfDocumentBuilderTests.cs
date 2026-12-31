@@ -1,5 +1,6 @@
 ﻿namespace UglyToad.PdfPig.Tests.Writer
 {
+    using System.Xml.Linq;
     using Content;
     using Integration;
     using PdfPig.Actions;
@@ -1165,6 +1166,55 @@
 
                 Assert.NotNull(xmp.GetXDocument());
             }
+        }
+
+        [Theory]
+        [InlineData(PdfAStandard.A1B)]
+        [InlineData(PdfAStandard.A2B)]
+        [InlineData(PdfAStandard.A3B)]
+        public void PdfAXmpMetadataMatchesDocumentInformation(PdfAStandard standard)
+        {
+            var builder = new PdfDocumentBuilder
+            {
+                ArchiveStandard = standard
+            };
+
+            builder.AddPage(PageSize.A4);
+
+            builder.DocumentInformation.Title = "Annual report";
+            builder.DocumentInformation.Author = "Doe, Jane";
+            builder.DocumentInformation.Subject = "Finance";
+            builder.DocumentInformation.Keywords = "report, 2026";
+            builder.DocumentInformation.CreationDate = "D:20261230101500+01'00'";
+            builder.DocumentInformation.ModifiedDate = "D:20261230111500";
+
+            using var pdf = PdfDocument.Open(builder.Build(), ParsingOptions.LenientParsingOff);
+
+            Assert.True(pdf.TryGetXmpMetadata(out var xmp));
+            var xml = xmp.GetXDocument();
+
+            XNamespace rdf = "http://www.w3.org/1999/02/22-rdf-syntax-ns#";
+            XNamespace dc = "http://purl.org/dc/elements/1.1/";
+            XNamespace basic = "http://ns.adobe.com/xap/1.0/";
+            XNamespace adobePdf = "http://ns.adobe.com/pdf/1.3/";
+
+            void AssertArray(string property, string arrayType, string expected, string? language)
+            {
+                var array = Assert.Single(Assert.Single(xml.Descendants(dc + property)).Elements());
+                Assert.Equal(rdf + arrayType, array.Name);
+
+                var item = Assert.Single(array.Elements(rdf + "li"));
+                Assert.Equal(expected, item.Value);
+                Assert.Equal(language, item.Attribute(XNamespace.Xml + "lang")?.Value);
+            }
+
+            AssertArray("title", "Alt", "Annual report", "x-default");
+            AssertArray("description", "Alt", "Finance", "x-default");
+            AssertArray("creator", "Seq", "Doe, Jane", null);
+
+            Assert.Equal("report, 2026", Assert.Single(xml.Descendants(adobePdf + "Keywords")).Value);
+            Assert.Equal("2026-12-30T10:15:00+01:00", Assert.Single(xml.Descendants(basic + "CreateDate")).Value);
+            Assert.Equal("2026-12-30T11:15:00+00:00", Assert.Single(xml.Descendants(basic + "ModifyDate")).Value);
         }
 
         [Fact]
