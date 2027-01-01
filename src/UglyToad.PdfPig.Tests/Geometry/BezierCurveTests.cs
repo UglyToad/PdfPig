@@ -13,6 +13,27 @@
         #region data
         public static IEnumerable<object[]> IntersectLineData => new[]
         {
+            // straight curve with evenly spaced control points
+            new object[]
+            {
+                new CubicBezierCurve(new PdfPoint(0, 0), new PdfPoint(1, 1), new PdfPoint(2, 2), new PdfPoint(3, 3)),
+                new PdfLine(0, 3, 3, 0),
+                new PdfPoint[] { new PdfPoint(1.5, 1.5) }
+            },
+            // the same with coordinates that are rounded
+            new object[]
+            {
+                new CubicBezierCurve(new PdfPoint(0, 0), new PdfPoint(1.1, 1.1), new PdfPoint(2.2, 2.2), new PdfPoint(3.3, 3.3)),
+                new PdfLine(0, 3.3, 3.3, 0),
+                new PdfPoint[] { new PdfPoint(1.65, 1.65) }
+            },
+            // straight curve parallel to the line
+            new object[]
+            {
+                new CubicBezierCurve(new PdfPoint(0, 0), new PdfPoint(1, 1), new PdfPoint(2, 2), new PdfPoint(3, 3)),
+                new PdfLine(0, 1, 2, 3),
+                new PdfPoint[] { }
+            },
             new object[]
             {
                 new CubicBezierCurve(new PdfPoint(860.9740224161592, 157.5429444845594), new PdfPoint(344.7182734270533, 213.88461672251213), new PdfPoint(854.7209159935761, 959.185777687854), new PdfPoint(905.7470922668831, 16.404795800137208)),
