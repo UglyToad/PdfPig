@@ -2,12 +2,108 @@
 {
     using System.Text;
     using System.Xml;
+    using System.Xml.Linq;
+    using UglyToad.PdfPig.Content;
+    using UglyToad.PdfPig.Core;
     using UglyToad.PdfPig.DocumentLayoutAnalysis.Export;
     using UglyToad.PdfPig.DocumentLayoutAnalysis.PageSegmenter;
+    using UglyToad.PdfPig.Fonts.Standard14Fonts;
+    using UglyToad.PdfPig.Tests.Fonts.TrueType;
     using UglyToad.PdfPig.Util;
+    using UglyToad.PdfPig.Writer;
 
     public class HOcrTextExporterTests
     {
+        [Theory]
+        [InlineData(InvalidCharStrategy.DoNotCheck)]
+        [InlineData(InvalidCharStrategy.Remove)]
+        [InlineData(InvalidCharStrategy.ConvertToHexadecimal)]
+        public void EscapesMarkupInWords(InvalidCharStrategy strategy)
+        {
+            var exporter = new HOcrTextExporter(
+                DefaultWordExtractor.Instance,
+                RecursiveXYCut.Instance,
+                invalidCharacterStrategy: strategy);
+
+            using (var document = PdfDocument.Open(CreateDocument("R&D a<b c>d &amp; don't")))
+            {
+                var words = GetWords(exporter.Get(document.GetPage(1)));
+
+                Assert.Equal(new[] { "R&D", "a<b", "c>d", "&amp;", "don't" }, words);
+            }
+        }
+
+        [Fact]
+        public void EscapesMarkupInImageName()
+        {
+            var exporter = new HOcrTextExporter(
+                DefaultWordExtractor.Instance,
+                RecursiveXYCut.Instance);
+
+            using (var document = PdfDocument.Open(CreateDocument("text")))
+            {
+                var hocr = Parse(exporter.Get(document.GetPage(1), imageName: "Q&A <John's>.png"));
+
+                var page = hocr.Descendants().Single(x => (string)x.Attribute("class") == "ocr_page");
+                Assert.StartsWith("image \"Q&A <John's>.png\"; bbox 0 0 ", (string)page.Attribute("title"));
+            }
+        }
+
+        [Fact]
+        public void EscapesMarkupInFontName()
+        {
+            var exporter = new HOcrTextExporter(
+                DefaultWordExtractor.Instance,
+                RecursiveXYCut.Instance);
+
+            byte[] bytes;
+            using (var builder = new PdfDocumentBuilder())
+            {
+                var font = builder.AddTrueTypeFont(TrueTypeTestHelper.GetFileBytes("Roboto-Regular.ttf"));
+                builder.AddPage(PageSize.A4).AddText("text", 12, new PdfPoint(25, 700), font);
+                bytes = builder.Build();
+            }
+
+            // Keep the length so the offsets in the file stay valid
+            var pdf = OtherEncodings.BytesAsLatin1String(bytes).Replace("/Roboto-Regular", "/R#26'o-Regular");
+
+            using (var document = PdfDocument.Open(OtherEncodings.StringAsLatin1Bytes(pdf)))
+            {
+                var hocr = Parse(exporter.Get(document.GetPage(1)));
+
+                var word = hocr.Descendants().Single(x => (string)x.Attribute("class") == "ocrx_word");
+                Assert.Contains("; x_font R&'o-Regular", (string)word.Attribute("title"));
+            }
+        }
+
+        private static byte[] CreateDocument(string text)
+        {
+            using (var builder = new PdfDocumentBuilder())
+            {
+                var font = builder.AddStandard14Font(Standard14Font.Helvetica);
+                builder.AddPage(PageSize.A4).AddText(text, 12, new PdfPoint(25, 700), font);
+                return builder.Build();
+            }
+        }
+
+        private static string[] GetWords(string hocr)
+        {
+            return Parse(hocr)
+                .Descendants()
+                .Where(x => (string)x.Attribute("class") == "ocrx_word")
+                .Select(x => x.Value)
+                .ToArray();
+        }
+
+        private static XDocument Parse(string hocr)
+        {
+            var settings = new XmlReaderSettings { DtdProcessing = DtdProcessing.Ignore };
+            using (var reader = XmlReader.Create(new StringReader(hocr), settings))
+            {
+                return XDocument.Load(reader);
+            }
+        }
+
         [Fact]
         public void Issue655NoCheckStrategy()
         {
