@@ -2,12 +2,14 @@
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
+using System.Xml;
 using System.Xml.Linq;
 using UglyToad.PdfPig.Tokens;
 
 namespace UglyToad.PdfPig.Writer.Xmp
 {
     using System.Globalization;
+    using Util;
 
     internal static class XmpWriter
     {
@@ -54,22 +56,26 @@ namespace UglyToad.PdfPig.Writer.Xmp
             AddElementsForSchema(rdfDescriptionElement, DublinCorePrefix, DublinCoreNamespace, builder,
                 [
                     new SchemaMapper("format", b => "application/pdf"),
-                    new SchemaMapper("creator", b => b.Author),
-                    new SchemaMapper("description", b => b.Subject),
-                    new SchemaMapper("title", b => b.Title)
+                    // XMP gives these properties array types (ISO 16684-1, 8.4), which PDF/A validators check.
+                    new SchemaMapper("creator", b => ToSequence(rdf, b.Author)),
+                    new SchemaMapper("description", b => ToLanguageAlternative(rdf, b.Subject)),
+                    new SchemaMapper("title", b => ToLanguageAlternative(rdf, b.Title))
                 ]);
 
             // XMP Basic Schema
             AddElementsForSchema(rdfDescriptionElement, XmpBasicPrefix, XmpBasicNamespace, builder,
                 [
-                    new SchemaMapper("CreatorTool", b => b.Creator)
+                    new SchemaMapper("CreatorTool", b => b.Creator),
+                    new SchemaMapper("CreateDate", b => ToXmpDate(b.CreationDate)),
+                    new SchemaMapper("ModifyDate", b => ToXmpDate(b.ModifiedDate))
                 ]);
 
             // Adobe PDF Schema
             AddElementsForSchema(rdfDescriptionElement, AdobePdfPrefix, AdobePdfNamespace, builder,
                 [
                     new SchemaMapper("PDFVersion", b => version.ToString("F1", CultureInfo.InvariantCulture)),
-                    new SchemaMapper("Producer", b => b.Producer)
+                    new SchemaMapper("Producer", b => b.Producer),
+                    new SchemaMapper("Keywords", b => b.Keywords)
                 ]);
 
             var pdfAIdContainer = GetVersionAndConformanceLevelIdentificationElement(rdf, emptyRdfAbout, standard);
@@ -115,8 +121,65 @@ namespace UglyToad.PdfPig.Writer.Xmp
                     continue;
                 }
 
+                if (value is string text)
+                {
+                    value = RemoveInvalidCharacters(text);
+                }
+
                 parent.Add(new XElement(xns + mapper.Name, value));
             }
+        }
+
+        private static string RemoveInvalidCharacters(string value)
+        {
+            var result = new StringBuilder(value.Length);
+            for (var i = 0; i < value.Length; i++)
+            {
+                if (XmlConvert.IsXmlChar(value[i]))
+                {
+                    result.Append(value[i]);
+                }
+                else if (i + 1 < value.Length && XmlConvert.IsXmlSurrogatePair(value[i + 1], value[i]))
+                {
+                    result.Append(value, i, 2);
+                    i++;
+                }
+            }
+
+            return result.ToString();
+        }
+
+        private static XElement? ToLanguageAlternative(XNamespace rdf, string? value)
+        {
+            if (value is null)
+            {
+                return null;
+            }
+
+            return new XElement(rdf + "Alt",
+                new XElement(rdf + "li", new XAttribute(XNamespace.Xml + "lang", "x-default"), RemoveInvalidCharacters(value)));
+        }
+
+        private static XElement? ToSequence(XNamespace rdf, string? value)
+        {
+            if (value is null)
+            {
+                return null;
+            }
+
+            // PDF/A-1 requires a single entry holding the whole of the Author string.
+            return new XElement(rdf + "Seq", new XElement(rdf + "li", RemoveInvalidCharacters(value)));
+        }
+
+        private static string? ToXmpDate(string? pdfDate)
+        {
+            if (pdfDate is null || !DateFormatHelper.TryParseDateTimeOffset(pdfDate, out var date))
+            {
+                return null;
+            }
+
+            // A PDF date without a time zone is read as UT, both here and by veraPDF, so the offset is always written.
+            return date.ToString("yyyy-MM-dd'T'HH:mm:sszzz", CultureInfo.InvariantCulture);
         }
 
         private static XElement GetVersionAndConformanceLevelIdentificationElement(XNamespace rdf, XAttribute emptyRdfAbout, PdfAStandard standard)
@@ -229,9 +292,9 @@ namespace UglyToad.PdfPig.Writer.Xmp
         {
             public string Name { get; }
 
-            public Func<PdfDocumentBuilder.DocumentInformationBuilder, string?> ValueFunc { get; }
+            public Func<PdfDocumentBuilder.DocumentInformationBuilder, object?> ValueFunc { get; }
 
-            public SchemaMapper(string name, Func<PdfDocumentBuilder.DocumentInformationBuilder, string?> valueFunc)
+            public SchemaMapper(string name, Func<PdfDocumentBuilder.DocumentInformationBuilder, object?> valueFunc)
             {
                 Name = name;
                 ValueFunc = valueFunc;
@@ -253,21 +316,17 @@ namespace UglyToad.PdfPig.Writer.Xmp
                 XElement rdfMainNode = document.Descendants(XNamespace.Get(RdfNamespace) + "RDF").First();
                 XElement rdfCurrentNode = xdoc.Descendants(XNamespace.Get(RdfNamespace) + "RDF").First();
 
-                // Remove all children of rdf:Description which are already existing in the main node
+                // Remove all children and attributes of rdf:Description which are already existing in the main node
+                var existingNames = new HashSet<XName>(
+                    rdfMainNode
+                        .Descendants(XNamespace.Get(RdfNamespace) + "Description")
+                        .SelectMany(d => d.Elements())
+                        .Select(e => e.Name));
                 var allDescriptions = rdfCurrentNode.Elements().ToList();
                 foreach (var description in allDescriptions)
                 {
-                    foreach (XElement descriptionElement in description.Elements().ToList())
-                    {
-                        if (rdfMainNode.
-                            Descendants(XNamespace.Get(RdfNamespace) + "Description").
-                            SelectMany(d => d.Descendants()).
-                            Select(mx => mx.Name).
-                            Contains(descriptionElement.Name))
-                        {
-                            descriptionElement.Remove();
-                        }
-                    }
+                    description.Elements().Where(x => existingNames.Contains(x.Name)).Remove();
+                    description.Attributes().Where(x => existingNames.Contains(x.Name)).Remove();
                 }
 
                 rdfMainNode.Add(allDescriptions);
