@@ -54,6 +54,16 @@
         public bool SkipMissingFonts { get; set; } = false;
 
         /// <summary>
+        /// Defer reading the bytes of image XObjects until they are needed. Defaults to <see langword="false"/>.
+        /// For large files, pass a seekable stream to <see cref="PdfDocument.Open(System.IO.Stream, ParsingOptions)"/>
+        /// to avoid loading the entire file into memory. Keep the document and its input open and unchanged
+        /// while accessing deferred data, and do not read it concurrently with other document operations.
+        /// Inline images, encrypted streams and streams without a usable length are still read eagerly.
+        /// Some formats, such as JPEG 2000, may need the bytes to determine image properties.
+        /// </summary>
+        public bool DeferImageData { get; set; }
+
+        /// <summary>
         /// Gets or sets the maximum allowed stack depth.
         /// </summary>
         /// <remarks>This property can be used to limit the depth of recursive or nested operations to
