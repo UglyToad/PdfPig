@@ -191,7 +191,7 @@
             int level = 2;
 
             string hocr = GetIndent(level) + "<div class='ocr_page' id='page_" + page.Number.ToString() +
-                "' title='image \"" + imageName + "\"; bbox 0 0 " +
+                "' title='image \"" + EscapeAttribute(imageName) + "\"; bbox 0 0 " +
                 (int)Math.Round(page.Width * scale) + " " + (int)Math.Round(page.Height * scale) +
                 "; ppageno " + (page.Number - 1) + "\'>";
 
@@ -365,7 +365,7 @@
                 "<span class='ocrx_word' id='word_" + pageCount + "_" + wordCount +
                 "' title='" + GetCode(word.BoundingBox, pageHeight) + "; x_wconf " + GetConfidence(word);
 
-            hocr += "; x_font " + word.FontName;
+            hocr += "; x_font " + EscapeAttribute(word.FontName);
 
             if (word.Letters.Count > 0 && word.Letters[0].FontSize != 1)
             {
@@ -373,7 +373,7 @@
             }
             hocr += "'";
 
-            hocr += ">" + invalidCharacterHandler(word.Text) + "</span> ";
+            hocr += ">" + EscapeText(invalidCharacterHandler(word.Text)) + "</span> ";
             return hocr;
         }
 
@@ -402,6 +402,17 @@
                             + (top > 0 ? top : 0) + " "
                             + (right > 0 ? right : 0) + " "
                             + (bottom > 0 ? bottom : 0);
+        }
+
+        private static string EscapeText(string value)
+        {
+            return value?.Replace("&", "&amp;").Replace("<", "&lt;").Replace(">", "&gt;");
+        }
+
+        private static string EscapeAttribute(string value)
+        {
+            // attribute values are written in single quotes
+            return EscapeText(value)?.Replace("'", "&#39;");
         }
     }
 }
